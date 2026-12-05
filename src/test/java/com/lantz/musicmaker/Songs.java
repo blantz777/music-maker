@@ -32,6 +32,6 @@ final class Songs {
 
   static MusicMakerProperties props(
       final String lyricsUrl, final String musicUrl, final String dir) {
-    return new MusicMakerProperties(lyricsUrl, "key", "brainiac", 100, 5, musicUrl, 2, dir);
+    return new MusicMakerProperties(lyricsUrl, "key", "brainiac", 100, 5, musicUrl, 2, dir, 10);
   }
 }

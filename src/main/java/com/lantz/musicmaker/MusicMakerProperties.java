@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param musicUrl the endpoint that plays the song (the router's {@code /v1/audio/music})
  * @param musicTimeoutSeconds how long the song may take
  * @param songsDir where finished songs are kept
+ * @param maxSongs how many finished songs are kept; the oldest go when a new one is saved
  */
 @ConfigurationProperties(prefix = "music-maker")
 public record MusicMakerProperties(
@@ -24,4 +25,5 @@ public record MusicMakerProperties(
     @DefaultValue("180") long lyricsTimeoutSeconds,
     @DefaultValue("http://localhost:8080/v1/audio/music") String musicUrl,
     @DefaultValue("900") long musicTimeoutSeconds,
-    @DefaultValue("songs") String songsDir) {}
+    @DefaultValue("songs") String songsDir,
+    @DefaultValue("10") int maxSongs) {}

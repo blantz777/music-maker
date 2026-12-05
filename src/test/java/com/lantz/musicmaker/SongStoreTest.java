@@ -34,7 +34,7 @@ class SongStoreTest {
 
   @Test
   void unknownAndForeignIdsAreNotFound() {
-    final SongStore store = new SongStore(tmp);
+    final SongStore store = new SongStore(tmp, 10);
     assertThat(store.find(ID1)).isEmpty();
     assertThat(store.audio(ID1)).isEmpty();
     assertThat(store.find("../../etc/passwd")).isEmpty();
@@ -43,7 +43,7 @@ class SongStoreTest {
 
   @Test
   void listIsNewestFirstAndSkipsWhatItCannotRead() throws IOException {
-    final SongStore store = new SongStore(tmp);
+    final SongStore store = new SongStore(tmp, 10);
     store.save(song(ID1, "Older", "2026-12-01T10:00:00Z"), new byte[0]);
     store.save(song(ID2, "Newer", "2026-12-03T10:00:00Z"), new byte[0]);
     Files.writeString(tmp.resolve("33333333-3333-3333-3333-333333333333.json"), "not json");
@@ -54,9 +54,35 @@ class SongStoreTest {
   }
 
   @Test
+  void savingDropsTheOldestSongsPastTheLimit() throws IOException {
+    final SongStore store = new SongStore(tmp, 2);
+    final String id3 = "33333333-3333-3333-3333-333333333333";
+    store.save(song(ID1, "Oldest", "2026-12-01T10:00:00Z"), new byte[] {1});
+    store.save(song(ID2, "Middle", "2026-12-02T10:00:00Z"), new byte[] {2});
+    assertThat(store.list()).extracting(Song::title).containsExactly("Middle", "Oldest");
+
+    store.save(song(id3, "Newest", "2026-12-03T10:00:00Z"), new byte[] {3});
+
+    assertThat(store.list()).extracting(Song::title).containsExactly("Newest", "Middle");
+    assertThat(store.find(ID1)).isEmpty();
+    assertThat(store.audio(ID1)).isEmpty();
+    assertThat(store.audio(ID2)).isPresent();
+    assertThat(tmp).isDirectoryNotContaining("glob:**" + ID1 + "*");
+  }
+
+  @Test
+  void aSongOlderThanAllTheKeptOnesIsDroppedAtOnce() throws IOException {
+    final SongStore store = new SongStore(tmp, 1);
+    store.save(song(ID2, "Newer", "2026-12-02T10:00:00Z"), new byte[] {2});
+    store.save(song(ID1, "Older", "2026-12-01T10:00:00Z"), new byte[] {1});
+
+    assertThat(store.list()).extracting(Song::title).containsExactly("Newer");
+  }
+
+  @Test
   void listIsEmptyBeforeAnySongAndWhenTheFolderIsAFile() throws IOException {
-    assertThat(new SongStore(tmp.resolve("none")).list()).isEmpty();
+    assertThat(new SongStore(tmp.resolve("none"), 10).list()).isEmpty();
     final Path file = Files.writeString(tmp.resolve("file"), "x");
-    assertThat(new SongStore(file).list()).isEmpty();
+    assertThat(new SongStore(file, 10).list()).isEmpty();
   }
 }

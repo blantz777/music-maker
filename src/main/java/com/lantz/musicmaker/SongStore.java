@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Finished songs on disk: {@code <id>.mp3} and {@code <id>.json} (the {@link Song}) in {@code
- * music-maker.songs-dir}.
+ * music-maker.songs-dir}. Only the newest {@code music-maker.max-songs} are kept.
  */
 @Service
 public class SongStore {
@@ -30,6 +30,7 @@ public class SongStore {
   private static final Pattern ID = Pattern.compile("[0-9a-f-]{36}");
 
   private final Path dir;
+  private final int keep;
   private final ObjectMapper mapper;
 
   /**
@@ -39,11 +40,12 @@ public class SongStore {
    */
   @Autowired
   public SongStore(final MusicMakerProperties props) {
-    this(Path.of(props.songsDir()));
+    this(Path.of(props.songsDir()), props.maxSongs());
   }
 
-  SongStore(final Path dir) {
+  SongStore(final Path dir, final int keep) {
     this.dir = dir;
+    this.keep = keep;
     this.mapper =
         new ObjectMapper()
             .registerModule(new JavaTimeModule())
@@ -51,7 +53,7 @@ public class SongStore {
   }
 
   /**
-   * Keeps a song.
+   * Keeps a song, and drops the oldest songs past the newest {@code music-maker.max-songs}.
    *
    * @param song the song
    * @param mp3 its audio
@@ -62,6 +64,13 @@ public class SongStore {
     Files.write(dir.resolve(song.id() + ".mp3"), mp3);
     // The JSON last: a song is listed only once its audio is there.
     Files.write(dir.resolve(song.id() + ".json"), mapper.writeValueAsBytes(song));
+    final List<Song> songs = list();
+    for (final Song old : songs.subList(Math.min(keep, songs.size()), songs.size())) {
+      // The JSON first: a song stops being listed before its audio goes.
+      Files.deleteIfExists(dir.resolve(old.id() + ".json"));
+      Files.deleteIfExists(dir.resolve(old.id() + ".mp3"));
+      log.info("SongStore: dropped {} ({}), past the newest {}", old.id(), old.title(), keep);
+    }
   }
 
   /**

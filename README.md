@@ -25,8 +25,8 @@ and loads it again afterwards (Ai-router's CLAUDE.md, "Song generation").
 | `LyricsWriter` | The lyric prompt (`SYSTEM` rules + the answers + the sections for the chosen length) and the reading of the model's answer: title line, section headings normalized to `[Verse 1]`, markdown and typographic marks removed, at most four lines a section (two in the outro). Asks twice before giving up. |
 | `SongSound` | What the music model gets: the style tags (style + voice + tone + tempo), the lyrics with names respelled the way they sound, and the song's length in seconds, worked out from the lyrics (about two words a second). |
 | `MusicClient` | The router's `POST /v1/audio/music`: style, lyrics, length and tempo in, MP3 out. |
-| `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish; songs stay on disk. |
-| `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. |
+| `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish; the newest 10 songs stay on disk. |
+| `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (10); saving a song deletes the oldest past that. |
 | `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs`, `GET /api/songs/{id}`, `GET /api/songs/{id}/audio`. |
 | `frontend/` | The wizard (vanilla JS, Vite, Vitest). `STEPS` in `src/app.js` is the list of pages; answers and a song in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 
