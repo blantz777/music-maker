@@ -1,0 +1,116 @@
+package com.lantz.musicmaker;
+
+import java.util.List;
+import java.util.Map;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** The Music Maker page's API: the wizard's choices, starting a song, polling it, playing it. */
+@RestController
+@RequestMapping("/api")
+public class SongController {
+
+  private final SongJobs jobs;
+  private final SongStore store;
+
+  /**
+   * Creates the controller.
+   *
+   * @param jobs makes songs
+   * @param store keeps them
+   */
+  public SongController(final SongJobs jobs, final SongStore store) {
+    this.jobs = jobs;
+    this.store = store;
+  }
+
+  /**
+   * The choices the wizard offers.
+   *
+   * @return occasions, relationships, styles, tones, tempos, lengths and voices
+   */
+  @GetMapping("/choices")
+  public Map<String, Object> choices() {
+    return Catalog.choices();
+  }
+
+  /**
+   * Starts a song.
+   *
+   * @param request the wizard's answers
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing
+   */
+  @PostMapping("/songs")
+  public ResponseEntity<Map<String, String>> create(@RequestBody final SongRequest request) {
+    final String problem = request.problem();
+    if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
+  }
+
+  /**
+   * Where a song is.
+   *
+   * @param id the id {@link #create(SongRequest)} returned
+   * @return the job; 404 if unknown
+   */
+  @GetMapping("/songs/{id}")
+  public ResponseEntity<SongJobs.Job> song(@PathVariable final String id) {
+    return ResponseEntity.of(jobs.get(id));
+  }
+
+  /**
+   * The songs made so far.
+   *
+   * @return id, title, who it is for and when, newest first
+   */
+  @GetMapping("/songs")
+  public List<Map<String, String>> songs() {
+    return store.list().stream()
+        .map(
+            s ->
+                Map.of(
+                    "id", s.id(),
+                    "title", s.title(),
+                    "to", s.request().to(),
+                    "created", s.created().toString()))
+        .toList();
+  }
+
+  /**
+   * A finished song's audio.
+   *
+   * @param id the song's id
+   * @return the MP3, named after the song; 404 if there is none
+   */
+  @GetMapping("/songs/{id}/audio")
+  public ResponseEntity<FileSystemResource> audio(@PathVariable final String id) {
+    return store
+        .audio(id)
+        .map(
+            mp3 ->
+                ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType("audio/mpeg"))
+                    .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(30)))
+                    .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + fileName(id) + "\"")
+                    .body(new FileSystemResource(mp3)))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  /** "Happy Birthday Dana.mp3": the title without anything a file name can't hold. */
+  private String fileName(final String id) {
+    final String title =
+        store.find(id).map(Song::title).orElse("").replaceAll("[^\\p{L}\\p{N} '-]", "").strip();
+    return (title.isEmpty() ? "song" : title) + ".mp3";
+  }
+}

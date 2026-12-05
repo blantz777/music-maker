@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music Maker</title>
+  <!-- Spock's typefaces -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">🎵</div>
+  <div>
+    <div class="header-title">Music Maker</div>
+    <div class="header-sub">A song for someone, from a few questions</div>
+  </div>
+</div>
+
+<div class="body">
+
+  <!-- ── The questions, one per page ── -->
+  <div id="panel-wizard">
+    <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
+    <div class="step-count" id="step-count"></div>
+    <div id="error-box" class="error-box hidden"></div>
+    <form id="step-form" autocomplete="off">
+      <h1 class="question" id="question"></h1>
+      <div class="hint" id="hint"></div>
+      <div id="answer"></div>
+      <div class="btn-row">
+        <button type="button" class="btn-outline" id="btn-back">Back</button>
+        <button type="submit" class="btn" id="btn-next">Next</button>
+      </div>
+    </form>
+    <div id="earlier" class="hidden">
+      <div class="field-label">Earlier songs</div>
+      <div id="earlier-list"></div>
+    </div>
+  </div>
+
+  <!-- ── Working ── -->
+  <div id="panel-working" class="hidden">
+    <div class="spinner">
+      <div class="spinner-icon" id="working-icon">✍️</div>
+      <div id="working-title">Writing the lyrics…</div>
+      <div class="spinner-sub" id="working-sub">
+        A song takes a couple of minutes. It's fine to leave this page; come back and it will be here.
+      </div>
+      <div class="elapsed" id="elapsed"></div>
+    </div>
+    <div class="card hidden" id="working-lyrics-card">
+      <div class="song-title" id="working-song-title"></div>
+      <pre class="lyrics" id="working-lyrics"></pre>
+    </div>
+  </div>
+
+  <!-- ── The song ── -->
+  <div id="panel-song" class="hidden">
+    <div class="card">
+      <div class="song-title" id="song-title"></div>
+      <audio id="song-audio" controls preload="metadata"></audio>
+      <a class="btn-link" id="song-download" download>Download the MP3</a>
+      <pre class="lyrics" id="song-lyrics"></pre>
+    </div>
+    <div class="action-row">
+      <button class="btn" id="btn-retake">Another take</button>
+      <button class="btn-outline" id="btn-change">Change my answers</button>
+      <button class="btn-outline" id="btn-new">Start a new song</button>
+    </div>
+  </div>
+
+</div><!-- /.body -->
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

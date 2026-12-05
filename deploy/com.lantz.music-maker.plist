@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd daemon for the Music Maker (port 8085) on defiant. Same pattern as the router and
+  git-agent: a system daemon running as brian.
+
+  Deploy: ~/git/ai/music-maker/deploy.sh (checks, builds, copies to ~/ai-env/music-maker, restarts via restart.sh).
+
+  Install (once):
+    mkdir -p ~/ai-env/music-maker && ~/git/ai/music-maker/deploy.sh    (or copy the jar + run.sh there by hand)
+    sudo cp ~/git/ai/music-maker/deploy/com.lantz.music-maker.plist /Library/LaunchDaemons/
+    sudo chown root:wheel /Library/LaunchDaemons/com.lantz.music-maker.plist
+    sudo chmod 644 /Library/LaunchDaemons/com.lantz.music-maker.plist
+    sudo launchctl bootstrap system /Library/LaunchDaemons/com.lantz.music-maker.plist
+  Restart: ~/git/ai/music-maker/restart.sh   Stop / uninstall: sudo launchctl bootout system/com.lantz.music-maker
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.lantz.music-maker</string>
+
+  <key>UserName</key>
+  <string>brian</string>
+  <key>GroupName</key>
+  <string>staff</string>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/brian/ai-env/music-maker</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/brian/ai-env/music-maker/run.sh</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/brian</string>
+    <key>JAVA_HOME</key>
+    <string>/Users/brian/.sdkman/candidates/java/current</string>
+    <key>PATH</key>
+    <string>/Users/brian/.sdkman/candidates/java/current/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Restart if the JVM exits abnormally, but not after a clean shutdown. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+
+  <!-- run.sh writes the JVM output to ~/ai-env/music-maker/logs/music-maker.log; this catches run.sh itself. -->
+  <key>StandardOutPath</key>
+  <string>/Users/brian/ai-env/music-maker/logs/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/brian/ai-env/music-maker/logs/launchd.log</string>
+</dict>
+</plist>

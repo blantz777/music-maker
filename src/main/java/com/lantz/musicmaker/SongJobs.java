@@ -1,0 +1,192 @@
+package com.lantz.musicmaker;
+
+import jakarta.annotation.PreDestroy;
+import java.net.http.HttpTimeoutException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Makes songs in the background: the lyrics are written, then the music model sings them, then the
+ * song is kept. The page polls a job by its id, which is also the finished song's id.
+ */
+@Service
+public class SongJobs {
+
+  /** How long a finished job stays in memory; the song itself stays on disk. */
+  static final Duration RETENTION = Duration.ofHours(1);
+
+  /** Shown when the lyrics can't be written. */
+  static final String NO_LYRICS =
+      "The lyrics couldn't be written just now. Please try again in a few minutes.";
+
+  /** Shown when the music model can't be reached or fails. */
+  static final String NO_MUSIC =
+      "The music model isn't answering just now. Please try again in a few minutes.";
+
+  /** Shown when a step runs out of time. */
+  static final String TOO_SLOW = "This took too long. Please try again in a few minutes.";
+
+  /** Where a job is. */
+  public enum Stage {
+    /** The lyrics are being written. */
+    LYRICS,
+    /** The music model is singing them. */
+    MUSIC,
+    /** The song is kept and can be played. */
+    DONE,
+    /** It failed; {@link Job#error()} says why. */
+    ERROR
+  }
+
+  /**
+   * A job, as the page sees it.
+   *
+   * @param id the job's id, and the song's once it is done
+   * @param stage where it is
+   * @param title the song's title, once the lyrics are written
+   * @param lyrics the lyrics, once written
+   * @param error a plain sentence, once {@link Stage#ERROR}
+   * @param detail the technical message, once {@link Stage#ERROR}
+   * @param finishedAt when it finished or failed
+   */
+  public record Job(
+      String id,
+      Stage stage,
+      @Nullable String title,
+      @Nullable String lyrics,
+      @Nullable String error,
+      @Nullable String detail,
+      @Nullable Instant finishedAt) {}
+
+  private static final Logger log = LoggerFactory.getLogger(SongJobs.class);
+
+  private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+  private final LyricsWriter writer;
+  private final MusicClient music;
+  private final SongStore store;
+  private final ExecutorService executor;
+  private final Clock clock;
+
+  /**
+   * Creates the service with a virtual-thread executor and the system clock.
+   *
+   * @param writer writes the lyrics
+   * @param music plays the song
+   * @param store keeps it
+   */
+  @Autowired
+  public SongJobs(final LyricsWriter writer, final MusicClient music, final SongStore store) {
+    this(writer, music, store, Executors.newVirtualThreadPerTaskExecutor(), Clock.systemUTC());
+  }
+
+  SongJobs(
+      final LyricsWriter writer,
+      final MusicClient music,
+      final SongStore store,
+      final ExecutorService executor,
+      final Clock clock) {
+    this.writer = writer;
+    this.music = music;
+    this.store = store;
+    this.executor = executor;
+    this.clock = clock;
+  }
+
+  /**
+   * Starts a song.
+   *
+   * @param request the wizard's answers
+   * @return the id to poll with {@link #get(String)}
+   */
+  public String submit(final SongRequest request) {
+    final Instant cutoff = clock.instant().minus(RETENTION);
+    jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
+    final String id = UUID.randomUUID().toString();
+    jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null, null));
+    executor.execute(() -> make(id, request));
+    return id;
+  }
+
+  /**
+   * A job, or a song kept by an earlier run.
+   *
+   * @param id the id {@link #submit(SongRequest)} returned
+   * @return where it is, or empty if unknown
+   */
+  public Optional<Job> get(final String id) {
+    final Job job = jobs.get(id);
+    if (job != null) return Optional.of(job);
+    return store
+        .find(id)
+        .map(s -> new Job(s.id(), Stage.DONE, s.title(), s.lyrics(), null, null, s.created()));
+  }
+
+  private void make(final String id, final SongRequest request) {
+    Lyrics lyrics = new Lyrics("", "");
+    Stage stage = Stage.LYRICS;
+    try {
+      lyrics = writer.write(request);
+      stage = Stage.MUSIC;
+      jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null, null));
+      final String style = SongSound.style(request);
+      final byte[] mp3 =
+          music.compose(
+              style,
+              SongSound.sung(lyrics.text(), request),
+              SongSound.seconds(lyrics.text()),
+              Catalog.tempo(request.tempo()).bpm());
+      final Instant now = clock.instant();
+      store.save(new Song(id, lyrics.title(), lyrics.text(), style, request, now), mp3);
+      jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, null, now));
+      log.info("SongJobs: {} done, \"{}\", {} bytes", id, lyrics.title(), mp3.length);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      fail(id, stage, lyrics, e);
+    } catch (Exception e) {
+      fail(id, stage, lyrics, e);
+    }
+  }
+
+  private void fail(final String id, final Stage stage, final Lyrics lyrics, final Exception e) {
+    final String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+    log.warn("SongJobs: {} failed at {}: {}", id, stage, detail);
+    jobs.put(
+        id,
+        new Job(
+            id,
+            Stage.ERROR,
+            lyrics.title(),
+            lyrics.text(),
+            explain(stage, e, detail),
+            detail,
+            clock.instant()));
+  }
+
+  /** A plain sentence for a failure at {@code stage}. */
+  static String explain(final Stage stage, final Exception e, final String detail) {
+    if (e instanceof HttpTimeoutException
+        || detail.toLowerCase(Locale.ROOT).contains("timed out")) {
+      return TOO_SLOW;
+    }
+    return stage == Stage.LYRICS ? NO_LYRICS : NO_MUSIC;
+  }
+
+  /** Stops accepting work and interrupts running jobs on shutdown. */
+  @PreDestroy
+  public void shutdown() {
+    executor.shutdownNow();
+  }
+}

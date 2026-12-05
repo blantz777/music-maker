@@ -1,0 +1,76 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { vi } from 'vitest'
+
+const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8')
+const markup = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'))
+
+export const CHOICES = {
+  occasions: ['Birthday', 'Wedding'],
+  relationships: ['sister', 'friend'],
+  styles: [{ id: 'country', label: 'Country' }, { id: 'pop', label: 'Pop' }],
+  tones: [{ id: 'funny', label: 'Funny' }],
+  tempos: [{ id: 'style', label: 'Whatever suits the style' }, { id: 'slow', label: 'Slow' }],
+  lengths: [{ id: 'short', label: 'Short' }, { id: 'full', label: 'Full song' }],
+  voices: [{ id: 'female', label: 'A woman’s voice' }, { id: 'male', label: 'A man’s voice' }],
+}
+
+/** A fetch Response stand-in. */
+export function reply(body, { status = 200 } = {}) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: () => (body instanceof Error ? Promise.reject(body) : Promise.resolve(body)),
+  }
+}
+
+/**
+ * Fresh page + fresh module state. `routes` maps "METHOD path" to a reply, an Error (the fetch
+ * fails), an array of those used in turn (the last one repeats), or a function (url, init) => reply.
+ * /api/choices and an empty /api/songs are answered unless a route says otherwise.
+ */
+export async function boot(routes = {}) {
+  document.body.innerHTML = markup
+  const all = { 'GET /api/choices': reply(CHOICES), 'GET /api/songs': reply([]), ...routes }
+  const turns = {}
+  const fetchMock = vi.fn(async (url, init = {}) => {
+    const key = `${init.method || 'GET'} ${url}`
+    if (!(key in all)) throw new Error(`unexpected fetch ${key}`)
+    let r = all[key]
+    if (Array.isArray(r)) {
+      turns[key] = turns[key] ?? 0
+      r = r[Math.min(turns[key]++, r.length - 1)]
+    }
+    if (r instanceof Error) throw r
+    return typeof r === 'function' ? r(url, init) : r
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  window.scrollTo = vi.fn()
+  vi.resetModules()
+  const app = await import('../src/app.js')
+  await app.start()
+  return { app, fetchMock }
+}
+
+export const $ = id => document.getElementById(id)
+export const visible = id => !$(id).classList.contains('hidden')
+export const text = id => $(id).textContent
+
+export function type(target, value) {
+  const node = typeof target === 'string' ? $(target) : target
+  node.value = value
+  node.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+export const next = () =>
+  $('step-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+export function pick(label) {
+  const button = [...document.querySelectorAll('.choice')].find(b => b.textContent === label)
+  button.click()
+}
+
+/** Lets pending promise callbacks run. */
+export const flush = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+}

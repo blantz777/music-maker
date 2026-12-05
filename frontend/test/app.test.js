@@ -1,0 +1,334 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { $, CHOICES, boot, flush, next, pick, reply, text, type, visible } from './helpers.js'
+
+const ANSWERS = {
+  to: 'Dana', from: 'Brian', occasion: 'Birthday', relationship: 'sister', tone: 'funny',
+  style: 'country', voice: 'male', tempo: 'style', length: 'short',
+}
+const saveAnswers = (a = ANSWERS) => localStorage.setItem('musicmaker.answers', JSON.stringify(a))
+/** Next until the last page. */
+const toLastPage = app => { for (let i = 1; i < app.STEPS.length; i++) next() }
+const DONE = { id: 'song-1', stage: 'DONE', title: 'Dana’s Day', lyrics: '[Verse 1]\nHi Dana' }
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+describe('helpers', () => {
+  it('escapes HTML, formats the clock and survives a broken localStorage', async () => {
+    const { app } = await boot()
+    expect(app.escHtml('<a href="x">&</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;')
+    expect(app.clock(0)).toBe('0:00')
+    expect(app.clock(65)).toBe('1:05')
+    app.store('k', { a: 1 })
+    expect(app.load('k')).toEqual({ a: 1 })
+    app.store('k', null)
+    expect(app.load('k')).toBeNull()
+    localStorage.setItem('bad', '{not json')
+    expect(app.load('bad')).toBeNull()
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full') })
+    expect(() => app.store('k', 1)).not.toThrow()
+  })
+})
+
+describe('the questions', () => {
+  it('asks one question per page, with Back hidden on the first', async () => {
+    const { app } = await boot()
+    expect(text('question')).toBe('Who is the song for?')
+    expect(text('step-count')).toBe(`Question 1 of ${app.STEPS.length}`)
+    expect(visible('btn-back')).toBe(false)
+    expect($('btn-next').disabled).toBe(true)
+    expect(document.activeElement).toBe($('input'))
+    expect(visible('earlier')).toBe(false)
+  })
+
+  it('needs a name before Next, keeps answers, and goes back', async () => {
+    await boot()
+    next()
+    expect(text('question')).toBe('Who is the song for?')
+    type('input', 'Dana')
+    expect($('btn-next').disabled).toBe(false)
+    next()
+    expect(text('question')).toBe('And who is it from?')
+    expect(visible('btn-back')).toBe(true)
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
+    $('btn-back').click()
+    expect($('input').value).toBe('Dana')
+    expect(JSON.parse(localStorage.getItem('musicmaker.answers')).to).toBe('Dana')
+  })
+
+  it('takes how each name sounds, both optional', async () => {
+    saveAnswers({ to: 'Siobhan', from: 'Brian' })
+    await boot()
+    next(); next()
+    expect(text('question')).toBe('Could either name be sung wrong?')
+    expect(document.querySelector('label[for="sounds-to"]').textContent).toBe('Siobhan sounds like')
+    expect($('btn-next').disabled).toBe(false)
+    type('sounds-to', 'shiv-AWN')
+    const saved = JSON.parse(localStorage.getItem('musicmaker.answers'))
+    expect(saved.toSoundsLike).toBe('shiv-AWN')
+    $('btn-back').click(); next()
+    expect($('sounds-to').value).toBe('shiv-AWN')
+    expect($('sounds-from').value).toBe('')
+  })
+
+  it('offers choices, or one typed in', async () => {
+    saveAnswers({ to: 'Dana', from: 'Brian' })
+    await boot()
+    next(); next(); next()
+    expect(text('question')).toBe('What’s the occasion?')
+    expect($('btn-next').disabled).toBe(true)
+    $('answer').click() // a click between the buttons does nothing
+    pick('Wedding')
+    expect(document.querySelector('.choice.selected').textContent).toBe('Wedding')
+    expect($('input').value).toBe('')
+    expect(document.activeElement).toBe($('btn-next'))
+    type('input', 'Bar mitzvah')
+    expect(document.querySelector('.choice.selected')).toBeNull()
+    next()
+    expect(text('question')).toBe('Who is Dana to you?')
+    expect([...document.querySelectorAll('.choice')].map(b => b.textContent))
+      .toEqual(['My sister', 'My friend'])
+    $('btn-back').click()
+    expect($('input').value).toBe('Bar mitzvah')
+  })
+
+  it('preselects the tempo and length, and has no typed option where none is offered', async () => {
+    saveAnswers()
+    const { app } = await boot()
+    toLastPage(app)
+    expect(text('question')).toBe('How long?')
+    expect(document.querySelector('.choice.selected').textContent).toBe('Short')
+    expect($('input')).toBeNull()
+    expect($('btn-next').textContent).toBe('🎵 Make my song')
+    expect(text('hint')).toContain('Short songs')
+  })
+
+  it('shows no choices when a list is missing', async () => {
+    saveAnswers({ to: 'Dana', from: 'Brian' })
+    const { app } = await boot({ 'GET /api/choices': reply({}) })
+    expect(app.options(app.STEPS[3])).toEqual([])
+  })
+
+  it('says so when the choices cannot be loaded', async () => {
+    await boot({ 'GET /api/choices': reply({}, { status: 500 }) })
+    expect(text('error-box')).toContain('isn’t answering')
+    await boot({ 'GET /api/choices': new Error('offline') })
+    expect(visible('error-box')).toBe(true)
+  })
+})
+
+describe('making a song', () => {
+  it('posts the answers, shows progress and the lyrics, then the song', async () => {
+    saveAnswers()
+    const { app, fetchMock } = await boot({
+      'POST /api/songs': reply({ id: 'song-1' }, { status: 202 }),
+      'GET /api/songs/song-1': [
+        reply({ id: 'song-1', stage: 'LYRICS' }),
+        reply({ id: 'song-1', stage: 'MUSIC', title: 'Dana’s Day', lyrics: '[Verse 1]\nHi Dana' }),
+        reply(DONE),
+      ],
+      'GET /api/songs': reply([{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-04T10:00:00Z' }]),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    expect(visible('panel-working')).toBe(true)
+    expect(text('working-title')).toBe('Writing the lyrics…')
+    expect(visible('working-lyrics-card')).toBe(false)
+    expect(JSON.parse(fetchMock.mock.calls.find(c => c[1]?.method === 'POST')[1].body)).toEqual(ANSWERS)
+    expect(localStorage.getItem('musicmaker.pendingSong')).toBe('"song-1"')
+
+    await vi.advanceTimersByTimeAsync(app.POLL_MS)
+    expect(text('working-title')).toBe('Singing your song…')
+    expect(text('working-song-title')).toBe('Dana’s Day')
+    expect(text('working-lyrics')).toBe('[Verse 1]\nHi Dana')
+    expect(text('elapsed')).toBe('0:03')
+
+    await vi.advanceTimersByTimeAsync(app.POLL_MS)
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-title')).toBe('Dana’s Day')
+    expect($('song-audio').getAttribute('src')).toBe('/api/songs/song-1/audio')
+    expect($('song-download').getAttribute('href')).toBe('/api/songs/song-1/audio')
+    expect(text('song-lyrics')).toBe('[Verse 1]\nHi Dana')
+    expect(localStorage.getItem('musicmaker.pendingSong')).toBeNull()
+    const polls = fetchMock.mock.calls.length
+    await vi.advanceTimersByTimeAsync(app.POLL_MS * 3)
+    expect(fetchMock.mock.calls.length).toBe(polls)
+  })
+
+  it('goes back to the questions with the reason when the song fails', async () => {
+    saveAnswers()
+    const { app } = await boot({
+      'POST /api/songs': reply({ id: 'song-1' }),
+      'GET /api/songs/song-1': reply({ id: 'song-1', stage: 'ERROR', error: 'The music model isn’t answering.' }),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(text('error-box')).toBe('⚠ The music model isn’t answering.')
+    expect(text('question')).toBe('How long?')
+  })
+
+  it('shows what the server says when it refuses the answers, or a general message', async () => {
+    saveAnswers()
+    let booted = await boot({ 'POST /api/songs': reply({ error: 'Please say who the song is for.' }, { status: 400 }) })
+    toLastPage(booted.app)
+    next()
+    await flush()
+    expect(text('error-box')).toBe('⚠ Please say who the song is for.')
+
+    booted = await boot({ 'POST /api/songs': reply({}, { status: 500 }) })
+    toLastPage(booted.app)
+    next()
+    await flush()
+    expect(text('error-box')).toBe('⚠ Something went wrong. Please try again.')
+  })
+
+  it('keeps asking through a few failed polls, then gives up', async () => {
+    saveAnswers()
+    const { app } = await boot({
+      'POST /api/songs': reply({ id: 'song-1' }),
+      'GET /api/songs/song-1': [new Error('offline'), reply({}, { status: 502 }), reply({ id: 'song-1', stage: 'MUSIC' }), new Error('offline')],
+    })
+    toLastPage(app)
+    next()
+    await vi.advanceTimersByTimeAsync(app.POLL_MS * 2)
+    expect(text('working-title')).toBe('Singing your song…')
+    await vi.advanceTimersByTimeAsync(app.POLL_MS * 10)
+    expect(visible('panel-wizard')).toBe(true)
+    expect(text('error-box')).toContain('stopped answering')
+  })
+
+  it('says so when the song is gone', async () => {
+    saveAnswers()
+    const { app } = await boot({
+      'POST /api/songs': reply({ id: 'song-1' }),
+      'GET /api/songs/song-1': reply({}, { status: 404 }),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    expect(text('error-box')).toContain('That song is gone')
+  })
+
+  it('picks up a song that was being made when the page was left', async () => {
+    saveAnswers()
+    localStorage.setItem('musicmaker.pendingSong', '"song-1"')
+    await boot({ 'GET /api/songs/song-1': reply(DONE) })
+    expect(visible('panel-song')).toBe(true)
+  })
+
+  it('makes another take, changes answers, or starts over', async () => {
+    saveAnswers()
+    const { app, fetchMock } = await boot({
+      'POST /api/songs': [reply({ id: 'song-1' }), reply({ id: 'song-2' })],
+      'GET /api/songs/song-1': reply(DONE),
+      'GET /api/songs/song-2': reply({ ...DONE, id: 'song-2', title: 'Take Two' }),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    expect(text('song-title')).toBe('Dana’s Day')
+
+    $('btn-retake').click()
+    await flush()
+    expect(text('song-title')).toBe('Take Two')
+    expect(fetchMock.mock.calls.filter(c => c[1]?.method === 'POST')).toHaveLength(2)
+
+    $('btn-change').click()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(text('question')).toBe('Who is the song for?')
+    expect($('input').value).toBe('Dana')
+
+    $('btn-new').click()
+    expect($('input').value).toBe('')
+    expect(localStorage.getItem('musicmaker.answers')).toBeNull()
+  })
+
+  it('stops polling an old song once a new one is under way', async () => {
+    saveAnswers()
+    const { app, fetchMock } = await boot({
+      'POST /api/songs': [reply({ id: 'song-1' }), reply({ id: 'song-2' })],
+      'GET /api/songs/song-1': reply({ id: 'song-1', stage: 'MUSIC' }),
+      'GET /api/songs/song-2': reply({ id: 'song-2', stage: 'MUSIC' }),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    $('btn-retake').click()
+    await flush()
+    fetchMock.mockClear()
+    await vi.advanceTimersByTimeAsync(app.POLL_MS)
+    expect(fetchMock.mock.calls.map(c => c[0])).toEqual(['/api/songs/song-2'])
+  })
+
+  it('drops an answer that arrives after its song was replaced', async () => {
+    saveAnswers()
+    let answerOld
+    const { app } = await boot({
+      'POST /api/songs': [reply({ id: 'song-1' }), reply({ id: 'song-2' })],
+      'GET /api/songs/song-1': () => new Promise(r => { answerOld = r }),
+      'GET /api/songs/song-2': reply({ id: 'song-2', stage: 'MUSIC', title: 'Take Two' }),
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    $('btn-retake').click()
+    await flush()
+    answerOld(reply(DONE))
+    await flush()
+    expect(visible('panel-working')).toBe(true)
+    expect(text('working-song-title')).toBe('Take Two')
+  })
+})
+
+describe('earlier songs', () => {
+  const LIST = [{ id: 'song-1', title: 'Dana’s <Day>', to: 'Dana', created: '2026-12-04T10:00:00Z' }]
+
+  it('lists them on the first page only and opens one', async () => {
+    await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply(DONE) })
+    expect(visible('earlier')).toBe(true)
+    expect(document.querySelector('.earlier-song span').textContent).toBe('Dana’s <Day>')
+    expect(document.querySelector('.earlier-sub').textContent).toContain('for Dana')
+    type('input', 'Dana')
+    next()
+    expect(visible('earlier')).toBe(false)
+    $('btn-back').click()
+    $('earlier-list').click() // between the songs: nothing
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-title')).toBe('Dana’s Day')
+  })
+
+  it('says so when one cannot be opened, and does without the list when it fails', async () => {
+    await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply({}, { status: 404 }) })
+    document.querySelector('.earlier-song').click()
+    await flush()
+    expect(text('error-box')).toContain('couldn’t be opened')
+
+    await boot({ 'GET /api/songs': new Error('offline') })
+    expect(visible('earlier')).toBe(false)
+    await boot({ 'GET /api/songs': reply({}, { status: 500 }) })
+    expect(visible('earlier')).toBe(false)
+  })
+
+  it('stays hidden after a song finishes on a later page', async () => {
+    saveAnswers()
+    const { app } = await boot({
+      'POST /api/songs': reply({ id: 'song-1' }),
+      'GET /api/songs/song-1': reply(DONE),
+      'GET /api/songs': [reply([]), reply(LIST)],
+    })
+    toLastPage(app)
+    next()
+    await flush()
+    expect(document.querySelectorAll('.earlier-song')).toHaveLength(1)
+    expect(visible('earlier')).toBe(false)
+  })
+
+  it('knows the test choices', () => {
+    expect(CHOICES.occasions).toContain('Birthday')
+  })
+})

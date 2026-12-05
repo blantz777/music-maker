@@ -1,0 +1,86 @@
+package com.lantz.musicmaker;
+
+import java.util.Locale;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The wizard's answers. Text is trimmed and capped; a missing answer is the empty string.
+ *
+ * @param to the first name of the person the song is for
+ * @param from the first name of the person giving it
+ * @param toSoundsLike how {@code to} is said, when its spelling would be sung wrong
+ * @param fromSoundsLike how {@code from} is said
+ * @param occasion the reason for the song
+ * @param relationship what {@code to} is to {@code from} ("sister")
+ * @param style a {@link Catalog.Style} id, or a style typed in
+ * @param voice a {@link Catalog.Voice} id
+ * @param tone a {@link Catalog.Tone} id
+ * @param tempo a {@link Catalog.Tempo} id
+ * @param length a {@link Catalog.Length} id
+ * @param howMet how the two met
+ * @param thinkOf what {@code from} thinks of when thinking of {@code to}
+ * @param facts anything else worth a line
+ */
+public record SongRequest(
+    String to,
+    String from,
+    String toSoundsLike,
+    String fromSoundsLike,
+    String occasion,
+    String relationship,
+    String style,
+    String voice,
+    String tone,
+    String tempo,
+    String length,
+    String howMet,
+    String thinkOf,
+    String facts) {
+
+  /** Longest name kept. */
+  static final int NAME_MAX = 40;
+
+  /** Longest one-line answer kept. */
+  static final int SHORT_MAX = 120;
+
+  /** Longest free-text answer kept. */
+  static final int LONG_MAX = 600;
+
+  /** Trims and caps every answer. */
+  // PMD reads a compact constructor's parameter reassignments as unused; they are the fields.
+  @SuppressWarnings("PMD.UnusedAssignment")
+  public SongRequest {
+    to = clean(to, NAME_MAX);
+    from = clean(from, NAME_MAX);
+    toSoundsLike = clean(toSoundsLike, NAME_MAX);
+    fromSoundsLike = clean(fromSoundsLike, NAME_MAX);
+    occasion = clean(occasion, SHORT_MAX);
+    relationship = clean(relationship, SHORT_MAX);
+    style = clean(style, SHORT_MAX);
+    voice = clean(voice, NAME_MAX).toLowerCase(Locale.ROOT);
+    tone = clean(tone, NAME_MAX).toLowerCase(Locale.ROOT);
+    tempo = clean(tempo, NAME_MAX).toLowerCase(Locale.ROOT);
+    length = clean(length, NAME_MAX).toLowerCase(Locale.ROOT);
+    howMet = clean(howMet, LONG_MAX);
+    thinkOf = clean(thinkOf, LONG_MAX);
+    facts = clean(facts, LONG_MAX);
+  }
+
+  /**
+   * What is missing, if anything.
+   *
+   * @return a sentence for the page, or {@code null} when the song can be made
+   */
+  public @Nullable String problem() {
+    if (to.isEmpty()) return "Please say who the song is for.";
+    if (from.isEmpty()) return "Please say who the song is from.";
+    return null;
+  }
+
+  /** One line, without control characters, at most {@code max} long. */
+  private static String clean(final @Nullable String value, final int max) {
+    if (value == null) return "";
+    final String oneLine = value.replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
+    return oneLine.length() <= max ? oneLine : oneLine.substring(0, max).strip();
+  }
+}

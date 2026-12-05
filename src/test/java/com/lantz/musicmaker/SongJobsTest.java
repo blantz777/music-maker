@@ -1,0 +1,162 @@
+package com.lantz.musicmaker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.IOException;
+import java.net.http.HttpTimeoutException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class SongJobsTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-04T10:00:00Z");
+
+  private final LyricsWriter writer = mock(LyricsWriter.class);
+  private final MusicClient music = mock(MusicClient.class);
+  private final SongStore store = mock(SongStore.class);
+  private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+  private final Clock clock =
+      new Clock() {
+        @Override
+        public Instant instant() {
+          return now.get();
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+          return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final java.time.ZoneId zone) {
+          return this;
+        }
+      };
+  private final SongJobs jobs =
+      new SongJobs(writer, music, store, new DirectExecutorService(), clock);
+
+  @Test
+  void aSongIsWrittenSungAndKept() throws Exception {
+    final SongRequest request =
+        new SongRequest(
+            "Dana",
+            "Brian",
+            "DAY-nuh",
+            "",
+            "Birthday",
+            "sister",
+            "country",
+            "male",
+            "funny",
+            "upbeat",
+            "medium",
+            "",
+            "",
+            "");
+    when(writer.write(request)).thenReturn(new Lyrics("Dana's Day", "[Verse 1]\nOh Dana"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1, 2});
+
+    final String id = jobs.submit(request);
+
+    verify(music)
+        .compose(SongSound.style(request), "[Verse 1]\nOh DAY-nuh", SongSound.MIN_SECONDS, 126);
+    final ArgumentCaptor<Song> kept = ArgumentCaptor.forClass(Song.class);
+    verify(store).save(kept.capture(), any());
+    assertThat(kept.getValue())
+        .isEqualTo(
+            new Song(
+                id, "Dana's Day", "[Verse 1]\nOh Dana", SongSound.style(request), request, NOW));
+    assertThat(jobs.get(id))
+        .contains(
+            new SongJobs.Job(
+                id, SongJobs.Stage.DONE, "Dana's Day", "[Verse 1]\nOh Dana", null, null, NOW));
+  }
+
+  @Test
+  void aLyricsFailureIsExplained() {
+    when(writer.write(any())).thenThrow(new IllegalStateException("lyrics: the model wrote none"));
+    final String id = jobs.submit(Songs.dana());
+    assertThat(jobs.get(id))
+        .contains(
+            new SongJobs.Job(
+                id,
+                SongJobs.Stage.ERROR,
+                "",
+                "",
+                SongJobs.NO_LYRICS,
+                "lyrics: the model wrote none",
+                NOW));
+  }
+
+  @Test
+  void aMusicFailureKeepsTheLyricsAndIsExplained() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt()))
+        .thenThrow(new IOException("music server error: the song failed"));
+    final String id = jobs.submit(Songs.dana());
+    final SongJobs.Job job = jobs.get(id).orElseThrow();
+    assertThat(job.stage()).isEqualTo(SongJobs.Stage.ERROR);
+    assertThat(job.title()).isEqualTo("T");
+    assertThat(job.lyrics()).isEqualTo("[Verse 1]\nHi");
+    assertThat(job.error()).isEqualTo(SongJobs.NO_MUSIC);
+  }
+
+  @Test
+  void anInterruptedSongFailsAndKeepsTheInterrupt() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt()))
+        .thenThrow(new InterruptedException());
+    final String id = jobs.submit(Songs.dana());
+    assertThat(Thread.interrupted()).isTrue();
+    final SongJobs.Job job = jobs.get(id).orElseThrow();
+    assertThat(job.error()).isEqualTo(SongJobs.NO_MUSIC);
+    assertThat(job.detail()).isEqualTo("java.lang.InterruptedException");
+  }
+
+  @Test
+  void timeoutsAreExplainedAsTooSlow() {
+    assertThat(SongJobs.explain(SongJobs.Stage.LYRICS, new HttpTimeoutException("x"), "x"))
+        .isEqualTo(SongJobs.TOO_SLOW);
+    assertThat(
+            SongJobs.explain(SongJobs.Stage.MUSIC, new IOException("y"), "Music server Timed Out"))
+        .isEqualTo(SongJobs.TOO_SLOW);
+  }
+
+  @Test
+  void finishedJobsAreForgottenAfterAnHourButKeptSongsAreStillFound() {
+    when(writer.write(any())).thenThrow(new IllegalStateException("no"));
+    final String old = jobs.submit(Songs.dana());
+    now.set(NOW.plus(SongJobs.RETENTION).minusSeconds(1));
+    final String recent = jobs.submit(Songs.dana());
+    assertThat(jobs.get(old)).isPresent();
+
+    now.set(NOW.plus(SongJobs.RETENTION).plusSeconds(1));
+    jobs.submit(Songs.dana());
+    when(store.find(old)).thenReturn(Optional.empty());
+    assertThat(jobs.get(old)).isEmpty();
+    assertThat(jobs.get(recent)).isPresent();
+
+    final Song kept = new Song("kept", "T", "L", "s", Songs.dana(), NOW);
+    when(store.find("kept")).thenReturn(Optional.of(kept));
+    assertThat(jobs.get("kept"))
+        .contains(new SongJobs.Job("kept", SongJobs.Stage.DONE, "T", "L", null, null, NOW));
+  }
+
+  @Test
+  void theSpringConstructorAndShutdownWork() {
+    final SongJobs real = new SongJobs(writer, music, store);
+    real.shutdown();
+    assertThat(real.get("nope")).isEmpty();
+  }
+}

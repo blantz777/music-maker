@@ -1,0 +1,118 @@
+package com.lantz.musicmaker;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Finished songs on disk: {@code <id>.mp3} and {@code <id>.json} (the {@link Song}) in {@code
+ * music-maker.songs-dir}.
+ */
+@Service
+public class SongStore {
+
+  private static final Logger log = LoggerFactory.getLogger(SongStore.class);
+
+  /** Ids are UUIDs; nothing else is ever turned into a file name. */
+  private static final Pattern ID = Pattern.compile("[0-9a-f-]{36}");
+
+  private final Path dir;
+  private final ObjectMapper mapper;
+
+  /**
+   * Creates the store.
+   *
+   * @param props where songs are kept
+   */
+  @Autowired
+  public SongStore(final MusicMakerProperties props) {
+    this(Path.of(props.songsDir()));
+  }
+
+  SongStore(final Path dir) {
+    this.dir = dir;
+    this.mapper =
+        new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+  }
+
+  /**
+   * Keeps a song.
+   *
+   * @param song the song
+   * @param mp3 its audio
+   * @throws IOException if it can't be written
+   */
+  public void save(final Song song, final byte[] mp3) throws IOException {
+    Files.createDirectories(dir);
+    Files.write(dir.resolve(song.id() + ".mp3"), mp3);
+    // The JSON last: a song is listed only once its audio is there.
+    Files.write(dir.resolve(song.id() + ".json"), mapper.writeValueAsBytes(song));
+  }
+
+  /**
+   * A kept song.
+   *
+   * @param id the song's id
+   * @return the song, or empty if there is none (or the id is not one of ours)
+   */
+  public Optional<Song> find(final String id) {
+    if (!ID.matcher(id).matches()) return Optional.empty();
+    return read(dir.resolve(id + ".json"));
+  }
+
+  /**
+   * A kept song's audio.
+   *
+   * @param id the song's id
+   * @return the MP3 file, or empty if there is none
+   */
+  public Optional<Path> audio(final String id) {
+    if (!ID.matcher(id).matches()) return Optional.empty();
+    final Path mp3 = dir.resolve(id + ".mp3");
+    return Files.isRegularFile(mp3) ? Optional.of(mp3) : Optional.empty();
+  }
+
+  /**
+   * The kept songs.
+   *
+   * @return every readable song, newest first
+   */
+  public List<Song> list() {
+    final List<Song> songs = new ArrayList<>();
+    try (Stream<Path> files = Files.list(dir)) {
+      files
+          .filter(f -> f.getFileName().toString().endsWith(".json"))
+          .forEach(f -> read(f).ifPresent(songs::add));
+    } catch (IOException e) {
+      // No song has been kept yet (the folder is made on the first save), or it can't be read.
+      log.debug("SongStore: can't list {} -- {}", dir, e.toString());
+    }
+    songs.sort(Comparator.comparing(Song::created).reversed());
+    return songs;
+  }
+
+  private Optional<Song> read(final Path json) {
+    if (!Files.isRegularFile(json)) return Optional.empty();
+    try {
+      return Optional.of(mapper.readValue(json.toFile(), Song.class));
+    } catch (IOException e) {
+      log.warn("SongStore: can't read {} -- {}", json, e.toString());
+      return Optional.empty();
+    }
+  }
+}

@@ -1,0 +1,47 @@
+plugins {
+    id 'org.springframework.boot' version '4.2.0'    // Jackson 2 kept for our code (spring-boot-jackson2)
+    id 'io.spring.dependency-management' version '1.1.7'
+    id 'lantz.app-conventions'    // Java 27, Spotless, PMD, JaCoCo 95% gate (../build-logic)
+    id 'lantz.frontend-conventions'  // frontend/ built with a pinned, downloaded Node (../build-logic)
+}
+
+group   = 'com.lantz'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+// Logback pinned to Spring Boot 4.2.0's version so no transitive dependency can pull
+// logback-classic out of step with logback-core (AbstractMethodError).
+configurations.all {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'ch.qos.logback') {
+            details.useVersion '1.6.6'
+        }
+    }
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // Boot 4 defaults to Jackson 3; SongStore and the controller use the Jackson 2 ObjectMapper bean.
+    // This module plus spring.http.converters.preferred-json-mapper=jackson2 keeps Spring MVC and the
+    // bean on Jackson 2 (build-logic README, "Spring Boot 4 and Jackson").
+    implementation 'org.springframework.boot:spring-boot-jackson2'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'com.lantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics: the router's Anthropic Messages API
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'    // @AutoConfigureRestTestClient
+    testImplementation 'org.wiremock:wiremock-standalone:3.0.1'
+}
+
+appConventions {
+    coverageExcludes = ['**/MusicMakerApplication.class']
+}
+
+// ── Music Maker page (frontend/) ──────────────────────────────────────────────
+// Built by lantz.frontend-conventions (build-logic): npm with a pinned, downloaded Node into
+// build/frontend/static, served at "/"; -PskipFrontend skips it.
+
+bootJar { enabled = true }
+jar     { enabled = false }
