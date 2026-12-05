@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -116,9 +117,10 @@ public class SongStore {
   }
 
   private Optional<Song> read(final Path json) {
-    if (!Files.isRegularFile(json)) return Optional.empty();
     try {
-      return Optional.of(mapper.readValue(json.toFile(), Song.class));
+      return Optional.of(mapper.readValue(Files.readAllBytes(json), Song.class));
+    } catch (NoSuchFileException e) {
+      return Optional.empty();
     } catch (IOException e) {
       log.warn("SongStore: can't read {} -- {}", json, e.toString());
       return Optional.empty();

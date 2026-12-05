@@ -54,6 +54,19 @@ class SongStoreTest {
   }
 
   @Test
+  void onlyItsOwnFilesAreSongs() throws IOException {
+    // A real song one folder up, and a copy of its JSON under another name in the store's folder.
+    new SongStore(tmp, 10).save(song(ID1, "Outside", "2026-12-01T10:00:00Z"), new byte[] {1});
+    final Path inner = Files.createDirectory(tmp.resolve("inner"));
+    Files.copy(tmp.resolve(ID1 + ".json"), inner.resolve("copy.txt"));
+    final SongStore store = new SongStore(inner, 10);
+
+    assertThat(store.find("../" + ID1)).isEmpty();
+    assertThat(store.audio("../" + ID1)).isEmpty();
+    assertThat(store.list()).isEmpty();
+  }
+
+  @Test
   void savingDropsTheOldestSongsPastTheLimit() throws IOException {
     final SongStore store = new SongStore(tmp, 2);
     final String id3 = "33333333-3333-3333-3333-333333333333";
