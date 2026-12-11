@@ -1,0 +1,346 @@
+package com.lantz.musicmaker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ShowJobsTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-11T10:00:00Z");
+  private static final String SONG = "11111111-2222-3333-4444-555555555555";
+
+  @TempDir Path dir;
+
+  private final Media media = mock(Media.class);
+  private final ScenePlanner planner = mock(ScenePlanner.class);
+  private final ArtClient art = mock(ArtClient.class);
+  private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+  private final Clock clock =
+      new Clock() {
+        @Override
+        public Instant instant() {
+          return now.get();
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+          return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final java.time.ZoneId zone) {
+          return this;
+        }
+      };
+  private final List<ShowJobs.Job> seen = new ArrayList<>();
+  private MusicMakerProperties props;
+  private SongStore songs;
+  private ShowStore store;
+  private ShowJobs jobs;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    props = Songs.props("l", "m", dir.toString());
+    songs = new SongStore(dir.resolve("songs"), 10);
+    store = new ShowStore(dir.resolve("shows"), 3);
+    jobs = jobs(new DirectExecutorService());
+    when(media.seconds(any())).thenReturn(100.0);
+    // The fake ffmpeg writes what it is asked to write, and each step sees the job as it stands.
+    doAnswer(call -> Files.write(call.<Path>getArgument(1), new byte[] {3}))
+        .when(media)
+        .writeMp3(any(), any());
+    doAnswer(
+            call -> {
+              final Path out = call.getArgument(1);
+              jobs.get(out.getParent().getFileName().toString()).ifPresent(seen::add);
+              return Files.write(out, Files.readAllBytes(call.<Path>getArgument(0)));
+            })
+        .when(media)
+        .writeJpeg(any(), any(), anyInt());
+    doAnswer(call -> Files.write(call.<Path>getArgument(3), new byte[] {4}))
+        .when(media)
+        .video(any(), any(), any(), any());
+    when(art.paint(any(), anyString()))
+        .thenAnswer(
+            call -> call.<String>getArgument(1).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private ShowJobs jobs(final ExecutorService executor) {
+    return new ShowJobs(props, songs, store, media, planner, art, executor, clock);
+  }
+
+  private Path upload(final String name, final int content) throws IOException {
+    return Files.write(
+        Files.createDirectories(dir.resolve("up")).resolve(name), new byte[] {(byte) content});
+  }
+
+  private Song song() throws IOException {
+    final Song song = new Song(SONG, "Dana's Day", "[Verse 1]\nOh Dana", "s", Songs.dana(), NOW);
+    songs.save(song, new byte[] {8});
+    return song;
+  }
+
+  @Test
+  void anUploadedRecordingWithPhotosBecomesASlideshow() throws Exception {
+    final Path audio = upload("memo.m4a", 1);
+    final List<Path> photos = List.of(upload("a.jpg", 10), upload("b.jpg", 11));
+    final String id = jobs.submit(new ShowJobs.Request("Road trip", "", audio, "", photos));
+
+    final Path folder = dir.resolve("shows").resolve(id);
+    verify(media).writeMp3(audio, folder.resolve("audio.mp3"));
+    verify(media).seconds(folder.resolve("audio.mp3"));
+    verify(media).writeJpeg(photos.get(0), folder.resolve("slide-0.jpg"), 1920);
+    verify(media).writeJpeg(photos.get(1), folder.resolve("slide-1.jpg"), 1920);
+    assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).containsExactly(11);
+    assertThat(seen)
+        .containsExactly(
+            new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Road trip", 0, 2, null, null),
+            new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Road trip", 1, 2, null, null));
+    final Show kept = new Show(id, "Road trip", "", 100.0, 2, false, NOW);
+    assertThat(store.find(id)).contains(kept);
+    assertThat(jobs.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.DONE, "Road trip", 2, 2, null, NOW));
+    // The uploads are gone once they are used.
+    assertThat(audio).doesNotExist();
+    assertThat(photos.get(0)).doesNotExist();
+    assertThat(photos.get(1)).doesNotExist();
+    verify(planner, never()).plan(anyString(), anyString(), anyInt());
+    verify(art, never()).paint(any(), anyString());
+  }
+
+  @Test
+  void aSongsSlideshowIsPaintedFromItsLyricsWithItsCoverFirst() throws Exception {
+    song();
+    Files.write(songs.file(SONG, "jpg"), new byte[] {7});
+    when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", 5)).thenReturn(List.of("one", "two"));
+    final String id = jobs.submit(new ShowJobs.Request("", SONG, null, "ignored", List.of()));
+
+    final Path folder = dir.resolve("shows").resolve(id);
+    assertThat(Files.readAllBytes(folder.resolve("audio.mp3"))).containsExactly(8);
+    assertThat(Files.readAllBytes(folder.resolve("slide-0.jpg"))).containsExactly(7);
+    assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).asString().isEqualTo("one");
+    assertThat(Files.readAllBytes(folder.resolve("slide-2.jpg"))).asString().isEqualTo("two");
+    verify(art).paint(ArtClient.Kind.SLIDE, "one");
+    verify(art).paint(ArtClient.Kind.SLIDE, "two");
+    verify(media).writeJpeg(folder.resolve("painting.png"), folder.resolve("slide-1.jpg"), 1920);
+    assertThat(folder.resolve("painting.png")).doesNotExist();
+    assertThat(seen)
+        .containsExactly(
+            new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Dana's Day", 1, 3, null, null),
+            new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Dana's Day", 2, 3, null, null));
+    assertThat(store.find(id)).contains(new Show(id, "Dana's Day", SONG, 100.0, 3, true, NOW));
+    verify(media, never()).writeMp3(any(), any());
+  }
+
+  @Test
+  void anUploadIsPaintedFromItsDescriptionAndNamedSlideshow() throws Exception {
+    when(planner.plan("Slideshow", "a desert road", 5)).thenReturn(List.of("one"));
+    final String id =
+        jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "a desert road", List.of()));
+    assertThat(store.find(id)).contains(new Show(id, "Slideshow", "", 100.0, 1, true, NOW));
+    assertThat(seen)
+        .containsExactly(
+            new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Slideshow", 0, 1, null, null));
+    // A song without a cover starts with a painted picture too, and a given title stands.
+    song();
+    when(planner.plan("Mine", "[Verse 1]\nOh Dana", 5)).thenReturn(List.of("one"));
+    final String second = jobs.submit(new ShowJobs.Request("Mine", SONG, null, "", List.of()));
+    assertThat(store.find(second)).contains(new Show(second, "Mine", SONG, 100.0, 1, true, NOW));
+  }
+
+  @Test
+  void onePictureIsPaintedForAboutEveryTwentySecondsWithinLimits() {
+    assertThat(ShowJobs.pictures(10, 8)).isEqualTo(4);
+    assertThat(ShowJobs.pictures(89, 8)).isEqualTo(4);
+    assertThat(ShowJobs.pictures(90, 8)).isEqualTo(5);
+    assertThat(ShowJobs.pictures(120, 8)).isEqualTo(6);
+    assertThat(ShowJobs.pictures(600, 8)).isEqualTo(8);
+    assertThat(ShowJobs.pictures(600, 2)).isEqualTo(4);
+  }
+
+  @Test
+  void photosThatCantBeReadAreLeftOutAndNoneAtAllIsAnError() throws Exception {
+    final Path bad = upload("bad.heic", 1);
+    final Path good = upload("good.jpg", 2);
+    doThrow(new IOException("ffmpeg failed")).when(media).writeJpeg(eq(bad), any(), anyInt());
+    final String id =
+        jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(bad, good)));
+    assertThat(store.find(id)).contains(new Show(id, "T", "", 100.0, 1, false, NOW));
+    assertThat(Files.readAllBytes(dir.resolve("shows").resolve(id).resolve("slide-0.jpg")))
+        .containsExactly(2);
+
+    final Path only = upload("only.heic", 1);
+    doThrow(new IOException("ffmpeg failed")).when(media).writeJpeg(eq(only), any(), anyInt());
+    final String failed =
+        jobs.submit(new ShowJobs.Request("T", "", upload("b.mp3", 1), "", List.of(only)));
+    assertThat(jobs.get(failed))
+        .contains(
+            new ShowJobs.Job(failed, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_PHOTOS, NOW));
+    assertThat(dir.resolve("shows").resolve(failed)).doesNotExist();
+    assertThat(only).doesNotExist();
+  }
+
+  @Test
+  void audioThatCantBeReadOrIsMissingIsAnError() throws Exception {
+    doThrow(new IOException("ffmpeg failed")).when(media).writeMp3(any(), any());
+    final Path audio = upload("notes.txt", 1);
+    final Path photo = upload("a.jpg", 2);
+    final String id = jobs.submit(new ShowJobs.Request("T", "", audio, "", List.of(photo)));
+    assertThat(jobs.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_AUDIO, NOW));
+    assertThat(audio).doesNotExist();
+    assertThat(photo).doesNotExist();
+    assertThat(store.list()).isEmpty();
+
+    // A song that is gone, and no upload either.
+    final String gone = jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
+    assertThat(jobs.get(gone).orElseThrow().error()).isEqualTo(ShowJobs.NO_AUDIO);
+    assertThat(jobs.get(gone).orElseThrow().title()).isEmpty();
+  }
+
+  @Test
+  void picturesThatCantBePaintedAreAnError() throws Exception {
+    when(planner.plan(anyString(), anyString(), anyInt())).thenThrow(new IllegalStateException());
+    final String id =
+        jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "x", List.of()));
+    assertThat(jobs.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_ART, NOW));
+  }
+
+  @Test
+  void anInterruptedJobFailsAndKeepsTheInterrupt() throws Exception {
+    when(media.seconds(any())).thenThrow(new InterruptedException("stopped"));
+    try {
+      final String id =
+          jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "x", List.of()));
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.ERROR);
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
+  void aJobIsSeenWhileItRunsAndForgottenAnHourAfterItEnds() throws Exception {
+    final List<Runnable> queued = new ArrayList<>();
+    final ExecutorService later = mock(ExecutorService.class);
+    doAnswer(call -> queued.add(call.getArgument(0))).when(later).execute(any());
+    final ShowJobs slow = jobs(later);
+    final String id =
+        slow.submit(
+            new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    assertThat(slow.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.AUDIO, "T", 0, 0, null, null));
+    assertThat(slow.get("nope")).isEmpty();
+    queued.get(0).run();
+    doThrow(new IOException("x")).when(media).writeMp3(any(), any());
+    final String failed =
+        slow.submit(new ShowJobs.Request("F", "", upload("b.mp3", 1), "x", List.of()));
+    queued.get(1).run();
+
+    now.set(NOW.plus(ShowJobs.RETENTION));
+    slow.submit(new ShowJobs.Request("U", "", null, "", List.of()));
+    assertThat(slow.get(failed)).isPresent();
+    now.set(NOW.plus(ShowJobs.RETENTION).plusSeconds(1));
+    slow.submit(new ShowJobs.Request("U", "", null, "", List.of()));
+    assertThat(slow.get(failed)).isEmpty();
+    // The kept slideshow is still found, from disk; running jobs stay.
+    assertThat(slow.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.DONE, "T", 1, 1, null, NOW));
+    assertThat(queued).hasSize(4);
+    slow.shutdown();
+    verify(later).shutdownNow();
+    jobs(new DirectExecutorService()).shutdown();
+    new ShowJobs(props, songs, store, media, planner, art).shutdown();
+  }
+
+  @Test
+  void theVideoIsMadeOnceFromThePicturesAndTheAudio() throws Exception {
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request(
+                "T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2), upload("b.jpg", 3))));
+    final Path folder = dir.resolve("shows").resolve(id);
+    assertThat(jobs.video(id)).isEqualTo(ShowJobs.Video.NONE);
+    assertThat(jobs.film("nope")).isFalse();
+    assertThat(jobs.film(id)).isTrue();
+    verify(media)
+        .video(
+            List.of(folder.resolve("slide-0.jpg"), folder.resolve("slide-1.jpg")),
+            Timeline.of(100.0, 2),
+            folder.resolve("audio.mp3"),
+            folder.resolve("video.part"));
+    assertThat(jobs.video(id)).isEqualTo(ShowJobs.Video.READY);
+    assertThat(Files.readAllBytes(folder.resolve("video.mp4"))).containsExactly(4);
+    assertThat(folder.resolve("video.part")).doesNotExist();
+    assertThat(jobs.film(id)).isTrue();
+    verify(media, times(1)).video(any(), any(), any(), any());
+  }
+
+  @Test
+  void aVideoThatFailsCanBeAskedForAgain() throws Exception {
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    final Path folder = dir.resolve("shows").resolve(id);
+    doAnswer(
+            call -> {
+              Files.write(call.<Path>getArgument(3), new byte[] {4});
+              throw new IOException("ffmpeg failed");
+            })
+        .when(media)
+        .video(any(), any(), any(), any());
+    assertThat(jobs.film(id)).isTrue();
+    assertThat(jobs.video(id)).isEqualTo(ShowJobs.Video.NONE);
+    assertThat(folder.resolve("video.part")).doesNotExist();
+    doThrow(new InterruptedException()).when(media).video(any(), any(), any(), any());
+    try {
+      jobs.film(id);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+    assertThat(jobs.video(id)).isEqualTo(ShowJobs.Video.NONE);
+    verify(media, times(2)).video(any(), any(), any(), any());
+  }
+
+  @Test
+  void aVideoBeingMadeIsNotStartedTwice() throws Exception {
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    final List<Runnable> queued = new ArrayList<>();
+    final ExecutorService later = mock(ExecutorService.class);
+    doAnswer(call -> queued.add(call.getArgument(0))).when(later).execute(any());
+    final ShowJobs slow = jobs(later);
+    assertThat(slow.film(id)).isTrue();
+    assertThat(slow.video(id)).isEqualTo(ShowJobs.Video.MAKING);
+    assertThat(slow.film(id)).isTrue();
+    assertThat(queued).hasSize(1);
+    queued.get(0).run();
+    assertThat(slow.video(id)).isEqualTo(ShowJobs.Video.READY);
+  }
+}

@@ -1,0 +1,334 @@
+package com.lantz.musicmaker;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import org.springframework.stereotype.Service;
+
+/**
+ * What ffmpeg does for Music Maker: an audio file's length, any audio as MP3, any picture as a JPEG
+ * of a sensible size, a cover set into an MP3, and a slideshow as an MP4.
+ */
+@Service
+public class Media {
+
+  /** The MP4's width. */
+  static final int WIDTH = 1280;
+
+  /** The MP4's height. */
+  static final int HEIGHT = 720;
+
+  /** The MP4's frames per second. */
+  static final int FPS = 25;
+
+  /** How far a picture is zoomed while it is on screen (1.1 is ten percent). */
+  static final double ZOOM = 0.10;
+
+  /** How long a conversion may take. */
+  static final Duration QUICK = Duration.ofMinutes(2);
+
+  /** How long the MP4 may take. */
+  static final Duration SLOW = Duration.ofMinutes(20);
+
+  private final MusicMakerProperties props;
+  private final Commands commands;
+
+  /**
+   * Creates the service.
+   *
+   * @param props where ffmpeg and ffprobe are
+   * @param commands runs them
+   */
+  public Media(final MusicMakerProperties props, final Commands commands) {
+    this.props = props;
+    this.commands = commands;
+  }
+
+  /**
+   * An audio file's length.
+   *
+   * @param audio the file
+   * @return its length in seconds
+   * @throws IOException if it isn't audio ffprobe can read
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public double seconds(final Path audio) throws IOException, InterruptedException {
+    final Commands.Result probe =
+        commands.run(
+            List.of(
+                props.ffprobe(),
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                audio.toString()),
+            QUICK);
+    try {
+      final double seconds = Double.parseDouble(probe.output().strip());
+      if (probe.exit() == 0 && seconds > 0) return seconds;
+    } catch (NumberFormatException e) {
+      // Not a number: reported below.
+    }
+    throw new IOException("ffprobe found no audio in " + audio.getFileName());
+  }
+
+  /**
+   * Writes any audio file as an MP3 every browser plays.
+   *
+   * @param in the audio as uploaded
+   * @param mp3 the file to write
+   * @throws IOException if ffmpeg can't read it
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public void writeMp3(final Path in, final Path mp3) throws IOException, InterruptedException {
+    ffmpeg(
+        QUICK,
+        "-i",
+        in.toString(),
+        "-vn",
+        "-c:a",
+        "libmp3lame",
+        "-q:a",
+        "2",
+        "-f",
+        "mp3",
+        mp3.toString());
+  }
+
+  /**
+   * Writes any picture as a JPEG no larger than {@code side} on its longer side, turned upright.
+   *
+   * @param in the picture as uploaded or painted
+   * @param jpeg the file to write
+   * @param side the longest side kept, in pixels
+   * @throws IOException if ffmpeg can't read it
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public void writeJpeg(final Path in, final Path jpeg, final int side)
+      throws IOException, InterruptedException {
+    final String scale =
+        "scale='min(" + side + ",iw)':'min(" + side + ",ih)':force_original_aspect_ratio=decrease";
+    try {
+      ffmpeg(
+          QUICK,
+          "-i",
+          in.toString(),
+          "-vf",
+          scale,
+          "-frames:v",
+          "1",
+          "-q:v",
+          "3",
+          "-f",
+          "mjpeg",
+          jpeg.toString());
+    } catch (IOException plain) {
+      // An iPhone's HEIC photo is a grid of tiles that ffmpeg joins itself, and it refuses a plain
+      // filter on the joined picture: ask for the joined picture by name instead.
+      try {
+        ffmpeg(
+            QUICK,
+            "-i",
+            in.toString(),
+            "-filter_complex",
+            "[0:g:0]" + scale + "[o]",
+            "-map",
+            "[o]",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            "-f",
+            "mjpeg",
+            jpeg.toString());
+      } catch (IOException tiled) {
+        plain.addSuppressed(tiled);
+        throw plain;
+      }
+    }
+  }
+
+  /**
+   * Writes a copy of an MP3 with a picture as its cover art and a title.
+   *
+   * @param mp3 the song
+   * @param jpeg the cover
+   * @param title the song's title
+   * @param out the file to write
+   * @throws IOException if ffmpeg fails
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public void withCover(final Path mp3, final Path jpeg, final String title, final Path out)
+      throws IOException, InterruptedException {
+    ffmpeg(
+        QUICK,
+        "-i",
+        mp3.toString(),
+        "-i",
+        jpeg.toString(),
+        "-map",
+        "0:a",
+        "-map",
+        "1:v",
+        "-c",
+        "copy",
+        "-id3v2_version",
+        "3",
+        "-metadata",
+        "title=" + title,
+        "-metadata:s:v",
+        "comment=Cover (front)",
+        "-disposition:v",
+        "attached_pic",
+        "-f",
+        "mp3",
+        out.toString());
+  }
+
+  /**
+   * Writes a slideshow as an MP4: each picture slowly zoomed, fading into the next, over the audio.
+   * A picture that isn't 16:9 sits on a blurred copy of itself.
+   *
+   * @param slides the pictures
+   * @param timeline when each is on screen ({@link Timeline#of})
+   * @param audio the audio
+   * @param mp4 the file to write
+   * @throws IOException if ffmpeg fails
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public void video(
+      final List<Path> slides,
+      final List<Timeline.Segment> timeline,
+      final Path audio,
+      final Path mp4)
+      throws IOException, InterruptedException {
+    final List<String> args = new ArrayList<>();
+    final StringBuilder filter = new StringBuilder(timeline.size() * 400);
+    double end = 0;
+    String last = "v0";
+    for (int i = 0; i < timeline.size(); i++) {
+      final Timeline.Segment segment = timeline.get(i);
+      args.add("-i");
+      args.add(slides.get(segment.slide()).toString());
+      filter.append(picture(i, segment.seconds()));
+      if (i > 0) {
+        filter.append(
+            String.format(
+                Locale.ROOT,
+                "[%s][v%d]xfade=transition=fade:duration=%.3f:offset=%.3f[x%d];",
+                last,
+                i,
+                Timeline.FADE,
+                segment.start(),
+                i));
+        last = "x" + i;
+      }
+      end = segment.start() + segment.seconds();
+    }
+    args.addAll(
+        List.of(
+            "-i",
+            audio.toString(),
+            "-filter_complex",
+            filter.substring(0, filter.length() - 1),
+            "-map",
+            "[" + last + "]",
+            "-map",
+            timeline.size() + ":a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            String.format(Locale.ROOT, "%.3f", end),
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            mp4.toString()));
+    ffmpeg(SLOW, args.toArray(String[]::new));
+  }
+
+  /**
+   * The filters that turn input {@code i} into {@code [v<i>]}: fitted over a blurred fill, then
+   * zoomed for as long as it is on screen, in on even pictures and out on odd ones.
+   */
+  static String picture(final int i, final double seconds) {
+    final int frames = (int) Math.ceil(seconds * FPS);
+    final String zoom =
+        i % 2 == 0
+            ? String.format(Locale.ROOT, "1+%.2f*on/%d", ZOOM, frames)
+            : String.format(Locale.ROOT, "%.2f-%.2f*on/%d", 1 + ZOOM, ZOOM, frames);
+    final String size = WIDTH + ":" + HEIGHT;
+    return "["
+        + i
+        + ":v]split[a"
+        + i
+        + "][b"
+        + i
+        + "];[a"
+        + i
+        + "]scale="
+        + size
+        + ":force_original_aspect_ratio=increase,crop="
+        + size
+        + ",boxblur=20:2[bg"
+        + i
+        + "];[b"
+        + i
+        + "]scale="
+        + size
+        + ":force_original_aspect_ratio=decrease[fg"
+        + i
+        + "];[bg"
+        + i
+        + "][fg"
+        + i
+        // Zoomed on a double-size frame: zoompan steps in whole pixels and would shake otherwise.
+        + "]overlay=(W-w)/2:(H-h)/2,scale="
+        + 2 * WIDTH
+        + ":"
+        + 2 * HEIGHT
+        + ",zoompan=z='"
+        + zoom
+        + "':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d="
+        + frames
+        + ":s="
+        + WIDTH
+        + "x"
+        + HEIGHT
+        + ":fps="
+        + FPS
+        + ",setsar=1,format=yuv420p[v"
+        + i
+        + "];";
+  }
+
+  private void ffmpeg(final Duration timeout, final String... args)
+      throws IOException, InterruptedException {
+    final List<String> command = new ArrayList<>(List.of(props.ffmpeg(), "-y", "-v", "error"));
+    command.addAll(List.of(args));
+    final Commands.Result result = commands.run(command, timeout);
+    if (result.exit() != 0) {
+      final String said = result.output().strip();
+      throw new IOException(
+          "ffmpeg failed ("
+              + result.exit()
+              + "): "
+              + said.substring(Math.max(0, said.length() - 300)));
+    }
+  }
+}

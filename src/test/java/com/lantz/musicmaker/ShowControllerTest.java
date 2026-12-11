@@ -1,0 +1,229 @@
+package com.lantz.musicmaker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
+
+class ShowControllerTest {
+
+  private static final Instant NOW = Instant.parse("2026-12-11T10:00:00Z");
+  private static final String ID = "11111111-2222-3333-4444-555555555555";
+
+  @TempDir Path dir;
+
+  private final ShowJobs jobs = mock(ShowJobs.class);
+  private ShowStore store;
+  private ShowController controller;
+
+  @BeforeEach
+  void setUp() {
+    store = new ShowStore(dir, 3);
+    // At most 5 photos.
+    controller = new ShowController(jobs, store, Songs.props("l", "m", dir.toString()));
+    when(jobs.submit(any())).thenReturn("id-1");
+  }
+
+  private static MultipartFile file(final String name, final int... content) {
+    final byte[] bytes = new byte[content.length];
+    for (int i = 0; i < content.length; i++) bytes[i] = (byte) content[i];
+    return new MockMultipartFile(name, name, null, bytes);
+  }
+
+  private ShowJobs.Request submitted() {
+    final ArgumentCaptor<ShowJobs.Request> request =
+        ArgumentCaptor.forClass(ShowJobs.Request.class);
+    verify(jobs).submit(request.capture());
+    return request.getValue();
+  }
+
+  @Test
+  void anUploadWithPhotosStartsAJobFromKeptCopies() throws Exception {
+    final ResponseEntity<Map<String, String>> res =
+        controller.create(
+            "  Road\ttrip ",
+            "",
+            file("memo.m4a", 1, 2),
+            " ",
+            List.of(file("a.jpg", 3), file("empty.jpg"), file("b.jpg", 4)));
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    assertThat(res.getBody()).containsEntry("id", "id-1");
+    final ShowJobs.Request request = submitted();
+    assertThat(request.title()).isEqualTo("Road trip");
+    assertThat(request.songId()).isEmpty();
+    assertThat(request.about()).isEmpty();
+    assertThat(Files.readAllBytes(request.audio())).containsExactly(1, 2);
+    assertThat(request.audio().getParent()).isEqualTo(dir.resolve("tmp"));
+    assertThat(request.photos()).hasSize(2);
+    assertThat(Files.readAllBytes(request.photos().get(0))).containsExactly(3);
+    assertThat(Files.readAllBytes(request.photos().get(1))).containsExactly(4);
+  }
+
+  @Test
+  void aSongNeedsNoUploadAndAnUploadWinsOverASong() throws Exception {
+    assertThat(controller.create("", " " + ID + " ", null, "", null).getStatusCode().value())
+        .isEqualTo(202);
+    final ShowJobs.Request request = submitted();
+    assertThat(request).isEqualTo(new ShowJobs.Request("", ID, null, "", List.of()));
+
+    final ShowJobs other = mock(ShowJobs.class);
+    when(other.submit(any())).thenReturn("id-2");
+    new ShowController(other, store, Songs.props("l", "m", dir.toString()))
+        .create("", ID, file("memo.m4a", 1), "a road", List.of());
+    final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
+    verify(other).submit(both.capture());
+    assertThat(both.getValue().songId()).isEmpty();
+    assertThat(both.getValue().audio()).isNotNull();
+    assertThat(both.getValue().about()).isEqualTo("a road");
+  }
+
+  @Test
+  void longTextIsCut() throws Exception {
+    controller.create(
+        "t".repeat(ShowController.TITLE_MAX + 1),
+        ID,
+        null,
+        "a".repeat(ShowController.ABOUT_MAX - 1) + " b",
+        null);
+    final ShowJobs.Request request = submitted();
+    assertThat(request.title()).hasSize(ShowController.TITLE_MAX);
+    assertThat(request.about()).hasSize(ShowController.ABOUT_MAX - 1);
+  }
+
+  @Test
+  void whatIsMissingIsSaidAndNothingIsKept() throws Exception {
+    assertThat(controller.create("", " ", null, "x", null).getBody())
+        .containsEntry("error", "Please choose a song or an audio file.");
+    assertThat(controller.create("", "", file("empty.mp3"), "x", null).getStatusCode().value())
+        .isEqualTo(400);
+    assertThat(controller.create("", "", file("a.mp3", 1), " ", List.of(file("e.jpg"))).getBody())
+        .containsEntry("error", "Please add photos, or say what the pictures should show.");
+    final List<MultipartFile> six = new ArrayList<>();
+    for (int i = 0; i < 6; i++) six.add(file(i + ".jpg", 1));
+    assertThat(controller.create("", ID, null, "", six).getBody())
+        .containsEntry("error", "Please choose at most 5 photos.");
+    verify(jobs, never()).submit(any());
+    assertThat(dir.resolve("tmp")).doesNotExist();
+    // Five photos are fine, and so is an upload with only a description.
+    assertThat(controller.create("", ID, null, "", six.subList(0, 5)).getStatusCode().value())
+        .isEqualTo(202);
+    assertThat(controller.create("", "", file("a.mp3", 1), "x", null).getStatusCode().value())
+        .isEqualTo(202);
+  }
+
+  private void keep() throws Exception {
+    final Path folder = store.create(ID);
+    Files.write(folder.resolve("audio.mp3"), new byte[] {1});
+    Files.write(folder.resolve("slide-0.jpg"), new byte[] {2});
+    store.save(new Show(ID, "Dana's \"Day\": 1/2", "", 28.0, 3, false, NOW));
+  }
+
+  @Test
+  void aRunningJobIsShownAsItStands() {
+    when(jobs.get(ID))
+        .thenReturn(
+            Optional.of(new ShowJobs.Job(ID, ShowJobs.Stage.PICTURES, "T", 1, 4, null, null)));
+    final ResponseEntity<Map<String, Object>> res = controller.show(ID);
+    assertThat(res.getStatusCode().value()).isEqualTo(200);
+    assertThat(res.getBody())
+        .containsExactly(
+            Map.entry("id", ID),
+            Map.entry("stage", ShowJobs.Stage.PICTURES),
+            Map.entry("title", "T"),
+            Map.entry("done", 1),
+            Map.entry("total", 4));
+    when(jobs.get(ID))
+        .thenReturn(
+            Optional.of(new ShowJobs.Job(ID, ShowJobs.Stage.ERROR, "T", 0, 0, "Sorry.", NOW)));
+    assertThat(controller.show(ID).getBody()).containsEntry("error", "Sorry.").hasSize(6);
+    when(jobs.get("nope")).thenReturn(Optional.empty());
+    assertThat(controller.show("nope").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void aKeptSlideshowComesWithWhatThePlayerNeeds() throws Exception {
+    keep();
+    when(jobs.get(ID))
+        .thenReturn(Optional.of(new ShowJobs.Job(ID, ShowJobs.Stage.DONE, "T", 3, 3, null, NOW)));
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.MAKING);
+    assertThat(controller.show(ID).getBody())
+        .containsEntry("stage", ShowJobs.Stage.DONE)
+        .containsEntry("seconds", 28.0)
+        .containsEntry("slides", 3)
+        .containsEntry("fade", 1.0)
+        .containsEntry("timeline", Timeline.of(28.0, 3))
+        .containsEntry("video", ShowJobs.Video.MAKING)
+        .doesNotContainKey("error");
+    assertThat(controller.shows())
+        .containsExactly(
+            Map.of(
+                "id",
+                ID,
+                "title",
+                "Dana's \"Day\": 1/2",
+                "slides",
+                3,
+                "created",
+                "2026-12-11T10:00:00Z"));
+  }
+
+  @Test
+  void theAudioAndThePicturesAreServedOr404() throws Exception {
+    keep();
+    final ResponseEntity<FileSystemResource> audio = controller.audio(ID);
+    assertThat(audio.getStatusCode().value()).isEqualTo(200);
+    assertThat(audio.getHeaders().getContentType()).hasToString("audio/mpeg");
+    assertThat(audio.getHeaders().getCacheControl()).isEqualTo("max-age=2592000");
+    assertThat(audio.getBody().getPath())
+        .isEqualTo(dir.resolve(ID).resolve("audio.mp3").toString());
+    final ResponseEntity<FileSystemResource> slide = controller.slide(ID, 0);
+    assertThat(slide.getHeaders().getContentType()).hasToString("image/jpeg");
+    assertThat(slide.getBody().getPath())
+        .isEqualTo(dir.resolve(ID).resolve("slide-0.jpg").toString());
+    assertThat(controller.slide(ID, 1).getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.audio("nope").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void theVideoIsStartedThenServedUnderTheSlideshowsTitle() throws Exception {
+    keep();
+    when(jobs.film(ID)).thenReturn(true);
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.MAKING);
+    final ResponseEntity<Map<String, Object>> started = controller.film(ID);
+    assertThat(started.getStatusCode().value()).isEqualTo(202);
+    assertThat(started.getBody()).containsExactly(Map.entry("video", ShowJobs.Video.MAKING));
+    assertThat(controller.film("nope").getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.video(ID).getStatusCode().value()).isEqualTo(404);
+
+    Files.write(dir.resolve(ID).resolve("video.mp4"), new byte[] {4});
+    final ResponseEntity<FileSystemResource> video = controller.video(ID);
+    assertThat(video.getStatusCode().value()).isEqualTo(200);
+    assertThat(video.getHeaders().getContentType()).hasToString("video/mp4");
+    assertThat(video.getHeaders().getFirst("Content-Disposition"))
+        .isEqualTo("attachment; filename=\"Dana's Day 12.mp4\"");
+    assertThat(video.getBody().getPath())
+        .isEqualTo(dir.resolve(ID).resolve("video.mp4").toString());
+
+    store.save(new Show(ID, "?!", "", 28.0, 3, false, NOW));
+    assertThat(controller.video(ID).getHeaders().getFirst("Content-Disposition"))
+        .isEqualTo("attachment; filename=\"slideshow.mp4\"");
+  }
+}

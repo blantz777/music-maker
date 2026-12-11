@@ -1,5 +1,11 @@
 // Music Maker page: one question per page with Back and Next, then the song is made in one go
-// (lyrics, then music) while the page polls. Every call goes to this service's own /api.
+// (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
+// this service's own /api. Slideshows are in show.js.
+
+import { busy, clock, el, escHtml, panel, rest, showError, sleep } from './ui.js'
+import { openShowForm, startShows } from './show.js'
+
+export { clock, escHtml }
 
 // Saved in the browser so a reloaded page or a locked phone carries on.
 export const ANSWERS_KEY = 'musicmaker.answers'
@@ -7,7 +13,11 @@ export const PENDING_KEY = 'musicmaker.pendingSong'
 // Polling: every 3 s; give up after 10 failed polls in a row.
 export const POLL_MS = 3000
 const MAX_FAILURES = 10
-const PANELS = ['wizard', 'working', 'song']
+// The cover is painted after the song: asked for every 10 s, for at most 15 minutes.
+export const COVER_MS = 10000
+const COVER_TRIES = 90
+const SONG_NOTE =
+  'A song takes a couple of minutes. It’s fine to leave this page; come back and it will be here.'
 
 /**
  * The pages, in order. kind: text (one line), long (a few lines), sounds (two optional
@@ -41,6 +51,10 @@ export const STEPS = [
   { id: 'tempo', kind: 'choice', list: 'tempos', required: true, ask: () => 'How fast?' },
   { id: 'length', kind: 'choice', list: 'lengths', required: true, ask: () => 'How long?',
     hint: 'Short songs are ready sooner and hold together best.' },
+  { id: 'cover', kind: 'long', ask: () => 'What should the cover show?',
+    hint: 'A picture for the song, with its title on it. It is painted after the song is ready ' +
+      '(about five minutes). Leave this empty and Music Maker picks a scene.',
+    placeholder: 'e.g. A red kayak on a calm lake at sunrise, watercolor' },
 ]
 
 const DEFAULTS = { tempo: 'style', length: 'short' }
@@ -52,19 +66,10 @@ const STAGES = {
 let answers = { ...DEFAULTS }
 let step = 0
 let choices = {}
-let ticker = null
 let run = 0
+let coverRun = 0
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-const el = id => document.getElementById(id)
-const sleep = ms => new Promise(r => setTimeout(r, ms))
-
-export function escHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
 
 export function store(key, value) {
   try {
@@ -77,11 +82,6 @@ export function load(key) {
   try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
 }
 
-/** "1:05" for 65 seconds. */
-export function clock(seconds) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
-
 /** The options of a choice page as {id, label}: plain strings are their own id. */
 export function options(s) {
   return (choices[s.list] || []).map(o => {
@@ -89,16 +89,6 @@ export function options(s) {
     const label = typeof o === 'string' ? o : o.label
     return { id, label: s.label ? s.label(label) : label }
   })
-}
-
-function panel(name) {
-  for (const p of PANELS) el(`panel-${p}`).classList.toggle('hidden', p !== name)
-  window.scrollTo(0, 0)
-}
-
-function showError(message) {
-  el('error-box').textContent = `⚠ ${message}`
-  el('error-box').classList.remove('hidden')
 }
 
 // ── The questions ────────────────────────────────────────────────────────────
@@ -144,6 +134,7 @@ function render() {
   el('btn-next').textContent = step === STEPS.length - 1 ? '🎵 Make my song' : 'Next'
   el('btn-next').disabled = !answered(s)
   el('earlier').classList.toggle('hidden', step !== 0 || !el('earlier-list').children.length)
+  el('shows').classList.toggle('hidden', step !== 0)
   if (s.kind !== 'choice') el('answer').querySelector('input, textarea').focus()
 }
 
@@ -233,25 +224,15 @@ async function poll(id) {
 
 function working(job) {
   const [icon, title] = STAGES[job.stage]
-  el('working-icon').textContent = icon
-  el('working-title').textContent = title
   el('working-lyrics-card').classList.toggle('hidden', !job.lyrics)
   el('working-song-title').textContent = job.title || ''
   el('working-lyrics').textContent = job.lyrics || ''
-  if (ticker === null) {
-    const began = Date.now()
-    el('elapsed').textContent = clock(0)
-    ticker = setInterval(() => {
-      el('elapsed').textContent = clock(Math.round((Date.now() - began) / 1000))
-    }, 1000)
-    panel('working')
-  }
+  busy(icon, title, SONG_NOTE)
 }
 
 function stopWorking() {
   run++
-  clearInterval(ticker)
-  ticker = null
+  rest()
   store(PENDING_KEY, null)
 }
 
@@ -268,8 +249,34 @@ function showSong(job) {
   el('song-audio').src = `/api/songs/${job.id}/audio`
   el('song-download').href = `/api/songs/${job.id}/audio`
   el('song-lyrics').textContent = job.lyrics
+  el('btn-song-show').dataset.id = job.id
+  el('btn-song-show').dataset.title = job.title
   panel('song')
   loadEarlier()
+  cover(job.id)
+}
+
+/** Shows the song's cover once it is painted: 200 it is there, 202 not yet, anything else none. */
+async function cover(id) {
+  const mine = ++coverRun
+  const url = `/api/songs/${id}/cover`
+  el('song-cover').classList.add('hidden')
+  el('song-cover-note').classList.add('hidden')
+  for (let tries = 0; tries < COVER_TRIES && mine === coverRun; tries++) {
+    let status = 0
+    try { status = (await fetch(url)).status } catch { /* asked again below */ }
+    if (mine !== coverRun) return
+    if (status === 200) {
+      el('song-cover').src = url
+      el('song-cover').classList.remove('hidden')
+      el('song-cover-note').classList.add('hidden')
+      return
+    }
+    if (status !== 202 && status !== 0) break
+    el('song-cover-note').classList.remove('hidden')
+    await sleep(COVER_MS)
+  }
+  if (mine === coverRun) el('song-cover-note').classList.add('hidden')
 }
 
 async function openSong(id) {
@@ -297,6 +304,7 @@ async function loadEarlier() {
 }
 
 function wizard(at) {
+  coverRun++
   step = at
   panel('wizard')
   render()
@@ -320,6 +328,11 @@ export async function start() {
   el('btn-retake').addEventListener('click', make)
   el('btn-change').addEventListener('click', () => wizard(0))
   el('btn-new').addEventListener('click', startOver)
+  el('btn-song-show').addEventListener('click', e => {
+    coverRun++
+    openShowForm({ id: e.currentTarget.dataset.id, title: e.currentTarget.dataset.title })
+  })
+  const shows = startShows({ home: () => wizard(0) })
   el('earlier-list').addEventListener('click', e => {
     const song = e.target.closest('.earlier-song')
     if (song) openSong(song.dataset.id)
@@ -334,6 +347,7 @@ export async function start() {
     return
   }
   await loadEarlier()
+  await shows
   const pending = load(PENDING_KEY)
   if (pending) {
     working({ stage: 'LYRICS' })

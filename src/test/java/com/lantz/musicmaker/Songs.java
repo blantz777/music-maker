@@ -21,17 +21,40 @@ final class Songs {
         "medium",
         "shared a bunk bed in Ohio",
         "her laugh",
-        "loves kayaking");
+        "loves kayaking",
+        "a red kayak on a lake");
   }
 
   /** Only the two names. */
   static SongRequest bare(final String to, final String from) {
     return new SongRequest(
-        to, from, null, null, null, null, null, null, null, null, null, null, null, null);
+        to, from, null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
   static MusicMakerProperties props(
       final String lyricsUrl, final String musicUrl, final String dir) {
-    return new MusicMakerProperties(lyricsUrl, "key", "brainiac", 100, 5, musicUrl, 2, dir, 10);
+    return props(lyricsUrl, musicUrl, "http://localhost:1/art", dir);
+  }
+
+  static MusicMakerProperties props(
+      final String lyricsUrl, final String musicUrl, final String artUrl, final String dir) {
+    return new MusicMakerProperties(
+        lyricsUrl,
+        "key",
+        "brainiac",
+        100,
+        5,
+        musicUrl,
+        2,
+        dir,
+        10,
+        artUrl,
+        2,
+        dir + "/shows",
+        3,
+        6,
+        5,
+        "/opt/homebrew/bin/ffmpeg",
+        "/opt/homebrew/bin/ffprobe");
   }
 }

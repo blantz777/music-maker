@@ -43,7 +43,15 @@ class MusicClientTest {
             "http://" + LOOPBACK + ":" + wireMock.port() + "/v1/audio/music",
             timeoutSeconds,
             "x",
-            10),
+            10,
+            "a",
+            1,
+            "s",
+            1,
+            1,
+            1,
+            "f",
+            "p"),
         new ObjectMapper());
   }
 

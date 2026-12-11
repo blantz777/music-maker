@@ -42,6 +42,13 @@
       <div class="field-label">Earlier songs</div>
       <div id="earlier-list"></div>
     </div>
+    <div id="shows">
+      <div class="field-label">Slideshows</div>
+      <div id="shows-list"></div>
+      <button type="button" class="btn-outline" id="btn-any-audio">
+        Make a slideshow for any audio file
+      </button>
+    </div>
   </div>
 
   <!-- ── Working ── -->
@@ -49,9 +56,7 @@
     <div class="spinner">
       <div class="spinner-icon" id="working-icon">✍️</div>
       <div id="working-title">Writing the lyrics…</div>
-      <div class="spinner-sub" id="working-sub">
-        A song takes a couple of minutes. It's fine to leave this page; come back and it will be here.
-      </div>
+      <div class="spinner-sub" id="working-sub"></div>
       <div class="elapsed" id="elapsed"></div>
     </div>
     <div class="card hidden" id="working-lyrics-card">
@@ -64,14 +69,71 @@
   <div id="panel-song" class="hidden">
     <div class="card">
       <div class="song-title" id="song-title"></div>
+      <img class="cover hidden" id="song-cover" alt="The song’s cover" />
+      <div class="hint hidden" id="song-cover-note">
+        🎨 Painting the cover… it appears here in about five minutes.
+      </div>
       <audio id="song-audio" controls preload="metadata"></audio>
       <a class="btn-link" id="song-download" download>Download the MP3</a>
       <pre class="lyrics" id="song-lyrics"></pre>
     </div>
     <div class="action-row">
-      <button class="btn" id="btn-retake">Another take</button>
+      <button class="btn" id="btn-song-show">Make a slideshow</button>
+      <button class="btn-outline" id="btn-retake">Another take</button>
       <button class="btn-outline" id="btn-change">Change my answers</button>
       <button class="btn-outline" id="btn-new">Start a new song</button>
+    </div>
+  </div>
+
+  <!-- ── A new slideshow ── -->
+  <div id="panel-showform" class="hidden">
+    <div id="show-error" class="error-box hidden"></div>
+    <form id="show-form" autocomplete="off">
+      <h1 class="question">A slideshow</h1>
+      <div class="hint" id="show-source"></div>
+      <div id="show-audio-field">
+        <label class="field-label" for="show-audio">The audio file</label>
+        <input type="file" id="show-audio" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg" />
+      </div>
+      <label class="field-label" for="show-title">Title</label>
+      <input type="text" id="show-title" maxlength="80" placeholder="e.g. Dana’s birthday" />
+      <div class="field-label">The pictures</div>
+      <div class="choices">
+        <button type="button" class="choice" id="show-mode-photos">My own photos</button>
+        <button type="button" class="choice" id="show-mode-paint">Paint pictures for me</button>
+      </div>
+      <div id="show-photos-field">
+        <label class="field-label" for="show-photos">Photos, in the order they are shown</label>
+        <input type="file" id="show-photos" accept="image/*" multiple />
+      </div>
+      <div id="show-about-field">
+        <label class="field-label" for="show-about">What should the pictures show?</label>
+        <textarea id="show-about" maxlength="1000"
+          placeholder="e.g. A road trip through the desert in an old van, warm film colors"></textarea>
+      </div>
+      <div class="hint" id="show-note"></div>
+      <div class="btn-row">
+        <button type="button" class="btn-outline" id="btn-show-back">Back</button>
+        <button type="submit" class="btn" id="btn-show-make">Make the slideshow</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ── A slideshow ── -->
+  <div id="panel-show" class="hidden">
+    <div class="card">
+      <div class="song-title" id="show-title-text"></div>
+      <div class="stage" id="show-stage">
+        <img id="show-layer-0" alt="" />
+        <img id="show-layer-1" alt="" />
+      </div>
+      <audio id="show-player" controls preload="metadata"></audio>
+      <div class="hint" id="show-video-note"></div>
+      <a class="btn-link hidden" id="show-video-link" download>Download the video (MP4)</a>
+    </div>
+    <div class="action-row">
+      <button class="btn" id="btn-show-video">Make a video (MP4)</button>
+      <button class="btn-outline" id="btn-show-home">Back to the start</button>
     </div>
   </div>
 

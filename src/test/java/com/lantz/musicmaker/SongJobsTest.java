@@ -25,6 +25,7 @@ class SongJobsTest {
   private final LyricsWriter writer = mock(LyricsWriter.class);
   private final MusicClient music = mock(MusicClient.class);
   private final SongStore store = mock(SongStore.class);
+  private final CoverJobs covers = mock(CoverJobs.class);
   private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
   private final Clock clock =
       new Clock() {
@@ -44,7 +45,7 @@ class SongJobsTest {
         }
       };
   private final SongJobs jobs =
-      new SongJobs(writer, music, store, new DirectExecutorService(), clock);
+      new SongJobs(writer, music, store, covers, new DirectExecutorService(), clock);
 
   @Test
   void aSongIsWrittenSungAndKept() throws Exception {
@@ -61,6 +62,7 @@ class SongJobsTest {
             "funny",
             "upbeat",
             "medium",
+            "",
             "",
             "",
             "");
@@ -81,6 +83,10 @@ class SongJobsTest {
         .contains(
             new SongJobs.Job(
                 id, SongJobs.Stage.DONE, "Dana's Day", "[Verse 1]\nOh Dana", null, null, NOW));
+    // The cover is started once the song is kept.
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(store, covers);
+    order.verify(store).save(any(), any());
+    order.verify(covers).start(kept.getValue());
   }
 
   @Test
@@ -110,6 +116,7 @@ class SongJobsTest {
     assertThat(job.title()).isEqualTo("T");
     assertThat(job.lyrics()).isEqualTo("[Verse 1]\nHi");
     assertThat(job.error()).isEqualTo(SongJobs.NO_MUSIC);
+    org.mockito.Mockito.verifyNoInteractions(covers);
   }
 
   @Test
@@ -155,7 +162,7 @@ class SongJobsTest {
 
   @Test
   void theSpringConstructorAndShutdownWork() {
-    final SongJobs real = new SongJobs(writer, music, store);
+    final SongJobs real = new SongJobs(writer, music, store, covers);
     real.shutdown();
     assertThat(real.get("nope")).isEmpty();
   }

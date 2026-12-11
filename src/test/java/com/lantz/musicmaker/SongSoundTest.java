@@ -17,7 +17,8 @@ class SongSoundTest {
   @Test
   void aTypedStyleIsUsedAsItIsAndEmptyTagsAreLeftOut() {
     final SongRequest r =
-        new SongRequest("Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "");
+        new SongRequest(
+            "Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "", "");
     assertThat(SongSound.style(r))
         .isEqualTo("sea shanty, female vocal, warm, heartfelt, clear vocals");
     assertThat(SongSound.style(Songs.bare("Dana", "Brian")))
@@ -28,7 +29,7 @@ class SongSoundTest {
   void namesAreRespelledAsWholeWordsOnly() {
     final SongRequest r =
         new SongRequest(
-            "Ann", "Siobhan", "AHN", "shiv-$AWN", "", "", "", "", "", "", "", "", "", "");
+            "Ann", "Siobhan", "AHN", "shiv-$AWN", "", "", "", "", "", "", "", "", "", "", "");
     assertThat(SongSound.sung("Oh ann, Annie and Ann's hat\nfrom SIOBHAN", r))
         .isEqualTo("Oh AHN, Annie and AHN's hat\nfrom shiv-$AWN");
   }
@@ -37,7 +38,7 @@ class SongSoundTest {
   void lyricsStandWhenNoNameNeedsRespelling() {
     assertThat(SongSound.sung("Oh Dana", Songs.dana())).isEqualTo("Oh Dana");
     final SongRequest noName =
-        new SongRequest("", "", "x", "y", "", "", "", "", "", "", "", "", "", "");
+        new SongRequest("", "", "x", "y", "", "", "", "", "", "", "", "", "", "", "");
     assertThat(SongSound.sung("Oh Dana", noName)).isEqualTo("Oh Dana");
   }
 

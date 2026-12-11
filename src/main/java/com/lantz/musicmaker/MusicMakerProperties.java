@@ -15,6 +15,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param musicTimeoutSeconds how long the song may take
  * @param songsDir where finished songs are kept
  * @param maxSongs how many finished songs are kept; the oldest go when a new one is saved
+ * @param artUrl the endpoint that paints covers and slides (the router's {@code /v1/images/art})
+ * @param artTimeoutSeconds how long one picture may take
+ * @param showsDir where slideshows are kept, a folder each
+ * @param maxShows how many slideshows are kept; the oldest go when a new one is saved
+ * @param maxSlides the most pictures painted for one slideshow
+ * @param maxPhotos the most photos taken for one slideshow
+ * @param ffmpeg the ffmpeg program (audio and photo conversion, cover art, the MP4)
+ * @param ffprobe the ffprobe program (an audio file's length)
  */
 @ConfigurationProperties(prefix = "music-maker")
 public record MusicMakerProperties(
@@ -26,4 +34,12 @@ public record MusicMakerProperties(
     @DefaultValue("http://localhost:8080/v1/audio/music") String musicUrl,
     @DefaultValue("900") long musicTimeoutSeconds,
     @DefaultValue("songs") String songsDir,
-    @DefaultValue("10") int maxSongs) {}
+    @DefaultValue("10") int maxSongs,
+    @DefaultValue("http://localhost:8080/v1/images/art") String artUrl,
+    @DefaultValue("1200") long artTimeoutSeconds,
+    @DefaultValue("shows") String showsDir,
+    @DefaultValue("10") int maxShows,
+    @DefaultValue("8") int maxSlides,
+    @DefaultValue("40") int maxPhotos,
+    @DefaultValue("ffmpeg") String ffmpeg,
+    @DefaultValue("ffprobe") String ffprobe) {}

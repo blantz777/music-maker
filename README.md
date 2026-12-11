@@ -16,6 +16,24 @@ The music step goes through the router, as text to speech does: ACE-Step runs on
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
 and loads it again afterwards (Ai-router's CLAUDE.md, "Song generation").
 
+## Covers and slideshows
+
+The wizard's last question asks what the song's cover should show (it can be left empty). The
+cover is painted after the song is playable, about five minutes later: the song page shows it when
+it is ready, and it is set into the MP3 as its artwork (`<id>.jpg` beside the song).
+
+A slideshow plays pictures along with a recording, each fading into the next with a slow zoom. The
+recording is a kept song or any audio file you upload; the pictures are your own photos (JPEG, PNG,
+HEIC; up to `music-maker.max-photos`) or painted from the lyrics or from your description (one for
+about every 20 seconds, 4 to `music-maker.max-slides`; under a minute each). The page plays it,
+and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). The newest
+`music-maker.max-shows` (10) are kept, each a folder in `music-maker.shows-dir`.
+
+Pictures come from the router's `POST /v1/images/art` (Z-Image Turbo for slides, Qwen-Image for
+covers, on defiant: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.ffmpeg`,
+`music-maker.ffprobe`, Homebrew's by default) do the converting. Without the art server, songs and
+photo slideshows work as before; covers and painted slideshows don't appear.
+
 ## The pieces
 
 | File | What it does |
@@ -27,7 +45,13 @@ and loads it again afterwards (Ai-router's CLAUDE.md, "Song generation").
 | `MusicClient` | The router's `POST /v1/audio/music`: style, lyrics, length and tempo in, MP3 out. |
 | `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish; the newest 10 songs stay on disk. |
 | `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (10); saving a song deletes the oldest past that. |
-| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs`, `GET /api/songs/{id}`, `GET /api/songs/{id}/audio`. |
+| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs`, `GET /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
+| `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
+| `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
+| `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture. Reads the answer leniently (the model sometimes writes a brief per picture). |
+| `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
+| `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds. The page and the video both follow it. |
+| `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |
 | `frontend/` | The wizard (vanilla JS, Vite, Vitest). `STEPS` in `src/app.js` is the list of pages; answers and a song in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 
 ## Tuning how good the songs are

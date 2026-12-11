@@ -1,0 +1,241 @@
+package com.lantz.musicmaker;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * The slideshow page's API: starting a slideshow from a song or an uploaded recording, polling it,
+ * its audio and pictures, and its MP4.
+ */
+@RestController
+@RequestMapping("/api/shows")
+public class ShowController {
+
+  /** Longest title kept. */
+  static final int TITLE_MAX = 80;
+
+  /** Longest description of the pictures kept. */
+  static final int ABOUT_MAX = 1000;
+
+  private final ShowJobs jobs;
+  private final ShowStore store;
+  private final MusicMakerProperties props;
+
+  /**
+   * Creates the controller.
+   *
+   * @param jobs puts slideshows together
+   * @param store keeps them
+   * @param props how many photos one slideshow takes
+   */
+  public ShowController(
+      final ShowJobs jobs, final ShowStore store, final MusicMakerProperties props) {
+    this.jobs = jobs;
+    this.store = store;
+    this.props = props;
+  }
+
+  /**
+   * Starts a slideshow.
+   *
+   * @param title its title (optional)
+   * @param songId the Music Maker song it plays, or
+   * @param audio an uploaded recording
+   * @param about what painted pictures should show (uploaded audio without photos)
+   * @param photos the user's photos; none has the pictures painted
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing
+   * @throws IOException if an upload can't be kept
+   */
+  @PostMapping
+  public ResponseEntity<Map<String, String>> create(
+      @RequestParam(defaultValue = "") final String title,
+      @RequestParam(defaultValue = "") final String songId,
+      @RequestParam(required = false) final @Nullable MultipartFile audio,
+      @RequestParam(defaultValue = "") final String about,
+      @RequestParam(required = false) final @Nullable List<MultipartFile> photos)
+      throws IOException {
+    final List<MultipartFile> given =
+        photos == null ? List.of() : photos.stream().filter(p -> !p.isEmpty()).toList();
+    final boolean upload = audio != null && !audio.isEmpty();
+    final String described = clean(about, ABOUT_MAX);
+    final String problem = problem(songId.strip(), upload, described, given.size());
+    if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    final List<Path> kept = new ArrayList<>();
+    for (final MultipartFile photo : given) kept.add(keep(photo));
+    final ShowJobs.Request request =
+        new ShowJobs.Request(
+            clean(title, TITLE_MAX),
+            upload ? "" : songId.strip(),
+            audio != null && upload ? keep(audio) : null,
+            described,
+            kept);
+    return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
+  }
+
+  /** What is missing, as a sentence for the page, or {@code null}. */
+  private @Nullable String problem(
+      final String songId, final boolean upload, final String about, final int photos) {
+    if (!upload && songId.isEmpty()) return "Please choose a song or an audio file.";
+    if (photos > props.maxPhotos()) {
+      return "Please choose at most " + props.maxPhotos() + " photos.";
+    }
+    if (upload && photos == 0 && about.isEmpty()) {
+      return "Please add photos, or say what the pictures should show.";
+    }
+    return null;
+  }
+
+  /**
+   * Where a slideshow is.
+   *
+   * @param id the id {@link #create} returned
+   * @return the job, with what the player needs once it is done; 404 if unknown
+   */
+  @GetMapping("/{id}")
+  public ResponseEntity<Map<String, Object>> show(@PathVariable final String id) {
+    final Optional<ShowJobs.Job> job = jobs.get(id);
+    if (job.isEmpty()) return ResponseEntity.notFound().build();
+    final Map<String, Object> view = new LinkedHashMap<>();
+    view.put("id", id);
+    view.put("stage", job.get().stage());
+    view.put("title", job.get().title());
+    view.put("done", job.get().done());
+    view.put("total", job.get().total());
+    if (job.get().error() != null) view.put("error", job.get().error());
+    store
+        .find(id)
+        .ifPresent(
+            s -> {
+              view.put("seconds", s.seconds());
+              view.put("slides", s.slides());
+              view.put("fade", Timeline.FADE);
+              view.put("timeline", Timeline.of(s.seconds(), s.slides()));
+              view.put("video", jobs.video(id));
+            });
+    return ResponseEntity.ok(view);
+  }
+
+  /**
+   * The slideshows made so far.
+   *
+   * @return id, title, picture count and when, newest first
+   */
+  @GetMapping
+  public List<Map<String, Object>> shows() {
+    return store.list().stream()
+        .map(
+            s ->
+                Map.<String, Object>of(
+                    "id", s.id(),
+                    "title", s.title(),
+                    "slides", s.slides(),
+                    "created", s.created().toString()))
+        .toList();
+  }
+
+  /**
+   * A slideshow's audio.
+   *
+   * @param id the slideshow's id
+   * @return the MP3; 404 if there is none
+   */
+  @GetMapping("/{id}/audio")
+  public ResponseEntity<FileSystemResource> audio(@PathVariable final String id) {
+    return file(id, "audio.mp3", "audio/mpeg");
+  }
+
+  /**
+   * One of a slideshow's pictures.
+   *
+   * @param id the slideshow's id
+   * @param n which picture, from 0
+   * @return the JPEG; 404 if there is none
+   */
+  @GetMapping("/{id}/slides/{n}")
+  public ResponseEntity<FileSystemResource> slide(
+      @PathVariable final String id, @PathVariable final int n) {
+    return file(id, "slide-" + n + ".jpg", MediaType.IMAGE_JPEG_VALUE);
+  }
+
+  /**
+   * Starts making a slideshow's MP4.
+   *
+   * @param id the slideshow's id
+   * @return 202 {@code {"video"}} (making, or ready already); 404 if there is no such slideshow
+   */
+  @PostMapping("/{id}/video")
+  public ResponseEntity<Map<String, Object>> film(@PathVariable final String id) {
+    if (!jobs.film(id)) return ResponseEntity.notFound().build();
+    return ResponseEntity.accepted().body(Map.of("video", jobs.video(id)));
+  }
+
+  /**
+   * A slideshow's MP4.
+   *
+   * @param id the slideshow's id
+   * @return the MP4, named after the slideshow; 404 if it hasn't been made
+   */
+  @GetMapping("/{id}/video")
+  public ResponseEntity<FileSystemResource> video(@PathVariable final String id) {
+    final String title =
+        store.find(id).map(Show::title).orElse("").replaceAll("[^\\p{L}\\p{N} '-]", "").strip();
+    return store
+        .file(id, "video.mp4")
+        .map(
+            mp4 ->
+                ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType("video/mp4"))
+                    .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\""
+                            + (title.isEmpty() ? "slideshow" : title)
+                            + ".mp4\"")
+                    .body(new FileSystemResource(mp4)))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  private ResponseEntity<FileSystemResource> file(
+      final String id, final String name, final String type) {
+    return store
+        .file(id, name)
+        .map(
+            f ->
+                ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(type))
+                    .cacheControl(CacheControl.maxAge(Duration.ofDays(30)))
+                    .body(new FileSystemResource(f)))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  /** The upload as a file of ours: the request's own copy is gone when the request ends. */
+  private Path keep(final MultipartFile upload) throws IOException {
+    final Path file = store.upload();
+    upload.transferTo(file);
+    return file;
+  }
+
+  /** One line, without control characters, at most {@code max} long. */
+  private static String clean(final String value, final int max) {
+    final String oneLine = value.replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
+    return oneLine.length() <= max ? oneLine : oneLine.substring(0, max).strip();
+  }
+}

@@ -64,7 +64,8 @@ class LyricsWriterTest {
   @Test
   void promptLeavesOutWhatWasNotAnsweredAndKeepsATypedStyle() {
     final SongRequest r =
-        new SongRequest("Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "");
+        new SongRequest(
+            "Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "", "");
     assertThat(LyricsWriter.prompt(r))
         .isEqualTo(
             """

@@ -1,0 +1,365 @@
+package com.lantz.musicmaker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+
+class MediaTest {
+
+  private static final Path FFMPEG = Path.of("/opt/homebrew/bin/ffmpeg");
+
+  private final Commands commands = mock(Commands.class);
+  private final Media media = new Media(Songs.props("l", "m", "x"), commands);
+
+  @SuppressWarnings("unchecked")
+  private List<String> ran(final Duration timeout) throws Exception {
+    final ArgumentCaptor<List<String>> command = ArgumentCaptor.forClass(List.class);
+    verify(commands).run(command.capture(), org.mockito.ArgumentMatchers.eq(timeout));
+    return command.getValue();
+  }
+
+  private void answers(final int exit, final String output) throws Exception {
+    when(commands.run(any(), any())).thenReturn(new Commands.Result(exit, output));
+  }
+
+  @Test
+  void anAudioFilesLengthIsWhatFfprobeSays() throws Exception {
+    answers(0, "143.020408\n");
+    assertThat(media.seconds(Path.of("/a/song.mp3"))).isEqualTo(143.020408);
+    assertThat(ran(Media.QUICK))
+        .containsExactly(
+            "/opt/homebrew/bin/ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+            "/a/song.mp3");
+  }
+
+  @Test
+  void aFileWithoutAudioIsAnError() throws Exception {
+    for (final Commands.Result bad :
+        List.of(
+            new Commands.Result(0, "N/A\n"),
+            new Commands.Result(0, ""),
+            new Commands.Result(0, "0.000000\n"),
+            new Commands.Result(1, "12.5\n"))) {
+      when(commands.run(any(), any())).thenReturn(bad);
+      assertThatThrownBy(() -> media.seconds(Path.of("/a/notes.txt")))
+          .isInstanceOf(IOException.class)
+          .hasMessage("ffprobe found no audio in notes.txt");
+    }
+  }
+
+  @Test
+  void anyAudioBecomesAnMp3() throws Exception {
+    answers(0, "");
+    media.writeMp3(Path.of("/a/in.m4a"), Path.of("/a/out.mp3"));
+    assertThat(ran(Media.QUICK))
+        .containsExactly(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "/a/in.m4a",
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-q:a",
+            "2",
+            "-f",
+            "mp3",
+            "/a/out.mp3");
+  }
+
+  @Test
+  void anyPictureBecomesAJpegOfLimitedSize() throws Exception {
+    answers(0, "");
+    media.writeJpeg(Path.of("/a/in.png"), Path.of("/a/out.jpg"), 1920);
+    assertThat(ran(Media.QUICK))
+        .containsExactly(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "/a/in.png",
+            "-vf",
+            "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            "-f",
+            "mjpeg",
+            "/a/out.jpg");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void aPictureFfmpegJoinsFromTilesIsAskedForByName() throws Exception {
+    when(commands.run(any(), any()))
+        .thenReturn(new Commands.Result(234, "Simple and complex filtering cannot be used"))
+        .thenReturn(new Commands.Result(0, ""));
+    media.writeJpeg(Path.of("/a/in.heic"), Path.of("/a/out.jpg"), 1920);
+    final ArgumentCaptor<List<String>> command = ArgumentCaptor.forClass(List.class);
+    verify(commands, org.mockito.Mockito.times(2))
+        .run(command.capture(), org.mockito.ArgumentMatchers.eq(Media.QUICK));
+    assertThat(command.getAllValues().get(1))
+        .containsExactly(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "/a/in.heic",
+            "-filter_complex",
+            "[0:g:0]scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease[o]",
+            "-map",
+            "[o]",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            "-f",
+            "mjpeg",
+            "/a/out.jpg");
+  }
+
+  @Test
+  void aPictureThatCantBeReadEitherWaySaysWhyTheFirstTime() throws Exception {
+    when(commands.run(any(), any()))
+        .thenReturn(new Commands.Result(1, "not a picture"))
+        .thenReturn(new Commands.Result(1, "matches no streams"));
+    assertThatThrownBy(() -> media.writeJpeg(Path.of("/a/in.txt"), Path.of("/a/out.jpg"), 1920))
+        .isInstanceOf(IOException.class)
+        .hasMessage("ffmpeg failed (1): not a picture");
+  }
+
+  @Test
+  void aCoverIsSetIntoACopyOfTheMp3() throws Exception {
+    answers(0, "");
+    media.withCover(Path.of("/a/s.mp3"), Path.of("/a/c.jpg"), "Dana's Day", Path.of("/a/o.mp3"));
+    assertThat(ran(Media.QUICK))
+        .containsExactly(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "/a/s.mp3",
+            "-i",
+            "/a/c.jpg",
+            "-map",
+            "0:a",
+            "-map",
+            "1:v",
+            "-c",
+            "copy",
+            "-id3v2_version",
+            "3",
+            "-metadata",
+            "title=Dana's Day",
+            "-metadata:s:v",
+            "comment=Cover (front)",
+            "-disposition:v",
+            "attached_pic",
+            "-f",
+            "mp3",
+            "/a/o.mp3");
+  }
+
+  @Test
+  void aFailedFfmpegSaysWhyWithTheEndOfItsOutput() throws Exception {
+    answers(1, "x".repeat(400) + " Invalid data found \n");
+    assertThatThrownBy(() -> media.writeMp3(Path.of("/a/in"), Path.of("/a/out")))
+        .isInstanceOf(IOException.class)
+        .hasMessage("ffmpeg failed (1): " + "x".repeat(281) + " Invalid data found");
+    answers(2, "short");
+    assertThatThrownBy(() -> media.writeMp3(Path.of("/a/in"), Path.of("/a/out")))
+        .hasMessage("ffmpeg failed (2): short");
+  }
+
+  @Test
+  void onePictureIsFittedOverABlurredFillAndZoomed() {
+    assertThat(Media.picture(0, 10))
+        .isEqualTo(
+            "[0:v]split[a0][b0];"
+                + "[a0]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
+                + "boxblur=20:2[bg0];"
+                + "[b0]scale=1280:720:force_original_aspect_ratio=decrease[fg0];"
+                + "[bg0][fg0]overlay=(W-w)/2:(H-h)/2,scale=2560:1440,"
+                + "zoompan=z='1+0.10*on/250':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+                + ":d=250:s=1280x720:fps=25,setsar=1,format=yuv420p[v0];");
+    // Odd pictures zoom out, and a part of a frame counts as a frame.
+    assertThat(Media.picture(3, 10.01))
+        .startsWith("[3:v]split[a3][b3];")
+        .contains("zoompan=z='1.10-0.10*on/251':")
+        .contains(":d=251:")
+        .endsWith("[v3];");
+    assertThat(Media.picture(2, 4)).contains("z='1+0.10*on/100'");
+  }
+
+  @Test
+  void theVideoFadesEachPictureIntoTheNextOverTheAudio() throws Exception {
+    answers(0, "");
+    final List<Path> slides = List.of(Path.of("/s/0.jpg"), Path.of("/s/1.jpg"));
+    media.video(slides, Timeline.of(28, 2), Path.of("/s/audio.mp3"), Path.of("/s/out.mp4"));
+    final List<String> command = ran(Media.SLOW);
+    // 2 pictures over 28 s: two rounds, 4 segments of 7.75 s, each starting 6.75 s after the last.
+    assertThat(command.subList(0, 14))
+        .containsExactly(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "/s/0.jpg",
+            "-i",
+            "/s/1.jpg",
+            "-i",
+            "/s/0.jpg",
+            "-i",
+            "/s/1.jpg",
+            "-i",
+            "/s/audio.mp3");
+    assertThat(command.get(14)).isEqualTo("-filter_complex");
+    assertThat(command.get(15))
+        .isEqualTo(
+            Media.picture(0, 7.75)
+                + Media.picture(1, 7.75)
+                + "[v0][v1]xfade=transition=fade:duration=1.000:offset=6.750[x1];"
+                + Media.picture(2, 7.75)
+                + "[x1][v2]xfade=transition=fade:duration=1.000:offset=13.500[x2];"
+                + Media.picture(3, 7.75)
+                + "[x2][v3]xfade=transition=fade:duration=1.000:offset=20.250[x3]");
+    assertThat(command.subList(16, command.size()))
+        .containsExactly(
+            "-map",
+            "[x3]",
+            "-map",
+            "4:a",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            "28.000",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+            "/s/out.mp4");
+  }
+
+  @Test
+  void aVideoOfOnePictureHasNoFade() throws Exception {
+    answers(0, "");
+    media.video(
+        List.of(Path.of("/s/0.jpg")), Timeline.of(5, 1), Path.of("/s/a.mp3"), Path.of("/s/o.mp4"));
+    final List<String> command = ran(Media.SLOW);
+    assertThat(command.get(9)).isEqualTo(Media.picture(0, 5).replaceAll(";$", ""));
+    assertThat(command).containsSequence("-map", "[v0]", "-map", "1:a").contains("5.000");
+  }
+
+  /** The real programs, where they are installed (the Macs the service and CI run on). */
+  @Test
+  void theRealFfmpegMakesAPlayableVideo(@TempDir final Path dir) throws Exception {
+    assumeTrue(Files.isExecutable(FFMPEG), "no ffmpeg here");
+    final Commands real = new Commands();
+    final Media live = new Media(Songs.props("l", "m", "x"), real);
+    final Path wav = dir.resolve("tone.wav");
+    final Path png = dir.resolve("tall.png");
+    run(real, "-f", "lavfi", "-i", "sine=frequency=440:duration=3", wav.toString());
+    run(real, "-f", "lavfi", "-i", "color=c=red:s=600x2400", "-frames:v", "1", png.toString());
+
+    final Path mp3 = dir.resolve("tone.mp3");
+    live.writeMp3(wav, mp3);
+    assertThat(live.seconds(mp3)).isCloseTo(3.0, within(0.2));
+    assertThatThrownBy(() -> live.seconds(png)).isInstanceOf(IOException.class);
+    assertThatThrownBy(() -> live.writeMp3(dir.resolve("missing.wav"), dir.resolve("x.mp3")))
+        .isInstanceOf(IOException.class)
+        .hasMessageStartingWith("ffmpeg failed (");
+
+    final Path jpeg = dir.resolve("tall.jpg");
+    live.writeJpeg(png, jpeg, 1200);
+    assertThat(probe(real, jpeg, "width,height")).isEqualTo("300\n1200");
+
+    // An iPhone-style photo, where macOS can make one: a grid of tiles, here lying on its side.
+    final Path sips = Path.of("/usr/bin/sips");
+    if (Files.isExecutable(sips)) {
+      final Path heic = dir.resolve("tall.heic");
+      real.run(
+          List.of(
+              sips.toString(), "-s", "format", "heic", png.toString(), "--out", heic.toString()),
+          Duration.ofMinutes(1));
+      final Path fromHeic = dir.resolve("heic.jpg");
+      live.writeJpeg(heic, fromHeic, 1200);
+      assertThat(probe(real, fromHeic, "width,height")).isEqualTo("300\n1200");
+    }
+    assertThatThrownBy(() -> live.writeJpeg(mp3, dir.resolve("no.jpg"), 1200))
+        .isInstanceOf(IOException.class);
+
+    final Path covered = dir.resolve("covered.mp3");
+    live.withCover(mp3, jpeg, "Tone", covered);
+    assertThat(probe(real, covered, "codec_name")).isEqualTo("mjpeg");
+    assertThat(live.seconds(covered)).isCloseTo(3.0, within(0.2));
+
+    final Path mp4 = dir.resolve("show.mp4");
+    live.video(List.of(jpeg, jpeg), Timeline.of(3, 2), mp3, mp4);
+    assertThat(probe(real, mp4, "codec_name,width,height")).isEqualTo("h264\n1280\n720");
+    assertThat(live.seconds(mp4)).isCloseTo(3.0, within(0.2));
+  }
+
+  private static void run(final Commands commands, final String... args) throws Exception {
+    final List<String> command =
+        new java.util.ArrayList<>(List.of(FFMPEG.toString(), "-y", "-v", "error"));
+    command.addAll(List.of(args));
+    assertThat(commands.run(command, Duration.ofMinutes(1)).exit()).isZero();
+  }
+
+  private static String probe(final Commands commands, final Path file, final String entries)
+      throws Exception {
+    return commands
+        .run(
+            List.of(
+                "/opt/homebrew/bin/ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=" + entries,
+                "-of",
+                "default=nw=1:nk=1",
+                file.toString()),
+            Duration.ofMinutes(1))
+        .output()
+        .strip();
+  }
+}

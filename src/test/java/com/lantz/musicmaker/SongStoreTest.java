@@ -84,6 +84,23 @@ class SongStoreTest {
   }
 
   @Test
+  void aCoverIsKeptBesideItsSongAndGoesWithIt() throws IOException {
+    final SongStore store = new SongStore(tmp, 1);
+    store.save(song(ID1, "Older", "2026-12-01T10:00:00Z"), new byte[] {1});
+    assertThat(store.cover(ID1)).isEmpty();
+    assertThat(store.file(ID1, "jpg")).isEqualTo(tmp.resolve(ID1 + ".jpg"));
+    assertThat(store.file(ID1, "cover.png")).isEqualTo(tmp.resolve(ID1 + ".cover.png"));
+    Files.write(store.file(ID1, "jpg"), new byte[] {9});
+    assertThat(store.cover(ID1)).contains(tmp.resolve(ID1 + ".jpg"));
+    assertThat(store.cover("../" + ID1)).isEmpty();
+    assertThat(store.cover("nope")).isEmpty();
+
+    store.save(song(ID2, "Newer", "2026-12-02T10:00:00Z"), new byte[] {2});
+    assertThat(store.cover(ID1)).isEmpty();
+    assertThat(tmp).isDirectoryNotContaining("glob:**" + ID1 + "*");
+  }
+
+  @Test
   void aSongOlderThanAllTheKeptOnesIsDroppedAtOnce() throws IOException {
     final SongStore store = new SongStore(tmp, 1);
     store.save(song(ID2, "Newer", "2026-12-02T10:00:00Z"), new byte[] {2});

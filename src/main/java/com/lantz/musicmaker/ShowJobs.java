@@ -1,0 +1,361 @@
+package com.lantz.musicmaker;
+
+import jakarta.annotation.PreDestroy;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Puts slideshows together in the background: the audio is made ready (a Music Maker song, or any
+ * uploaded recording), then the pictures (the user's photos, or pictures painted for it), then the
+ * slideshow is kept. The page polls a job by its id, which is also the finished slideshow's id. The
+ * MP4 is made the same way, when it is asked for.
+ */
+@Service
+public class ShowJobs {
+
+  /** How long a finished job stays in memory; the slideshow itself stays on disk. */
+  static final Duration RETENTION = Duration.ofHours(1);
+
+  /** One painted picture for about this many seconds of audio. */
+  static final int SECONDS_A_SLIDE = 20;
+
+  /** The fewest pictures painted. */
+  static final int FEWEST = 4;
+
+  /** A photo's longest side as kept, in pixels. */
+  static final int PHOTO_SIDE = 1920;
+
+  /** Shown when the audio can't be read. */
+  static final String NO_AUDIO =
+      "That audio file couldn't be read. Please try an MP3, M4A or WAV file.";
+
+  /** Shown when none of the photos can be read. */
+  static final String NO_PHOTOS =
+      "None of those photos could be read. Please try JPEG or PNG files.";
+
+  /** Shown when the pictures can't be painted. */
+  static final String NO_ART =
+      "The pictures couldn't be painted just now. Please try again in a few minutes.";
+
+  /** Where a job is. */
+  public enum Stage {
+    /** The audio is being made ready. */
+    AUDIO,
+    /** The pictures are being made ready or painted. */
+    PICTURES,
+    /** The slideshow is kept and can be played. */
+    DONE,
+    /** It failed; {@link Job#error()} says why. */
+    ERROR
+  }
+
+  /** Where a slideshow's MP4 is. */
+  public enum Video {
+    /** It hasn't been asked for (or failed). */
+    NONE,
+    /** It is being made. */
+    MAKING,
+    /** It can be downloaded. */
+    READY
+  }
+
+  /**
+   * What a slideshow is made from.
+   *
+   * @param title its title; empty takes the song's, or "Slideshow"
+   * @param songId the Music Maker song it plays, or empty
+   * @param audio an uploaded recording, when there is no song
+   * @param about what the pictures should show (painted pictures of uploaded audio)
+   * @param photos the user's photos, in order; none has the pictures painted
+   */
+  public record Request(
+      String title, String songId, @Nullable Path audio, String about, List<Path> photos) {}
+
+  /**
+   * A job, as the page sees it.
+   *
+   * @param id the job's id, and the slideshow's once it is done
+   * @param stage where it is
+   * @param title the slideshow's title
+   * @param done how many pictures are ready
+   * @param total how many there will be
+   * @param error a plain sentence, once {@link Stage#ERROR}
+   * @param finishedAt when it finished or failed
+   */
+  public record Job(
+      String id,
+      Stage stage,
+      String title,
+      int done,
+      int total,
+      @Nullable String error,
+      @Nullable Instant finishedAt) {}
+
+  private static final Logger log = LoggerFactory.getLogger(ShowJobs.class);
+
+  private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+  private final Set<String> filming = ConcurrentHashMap.newKeySet();
+  private final MusicMakerProperties props;
+  private final SongStore songs;
+  private final ShowStore store;
+  private final Media media;
+  private final ScenePlanner planner;
+  private final ArtClient art;
+  private final ExecutorService executor;
+  private final Clock clock;
+
+  /**
+   * Creates the service with a virtual-thread executor and the system clock.
+   *
+   * @param props how many pictures are painted
+   * @param songs the songs a slideshow can play
+   * @param store keeps slideshows
+   * @param media converts audio and photos, and makes the MP4
+   * @param planner decides what painted pictures show
+   * @param art paints them
+   */
+  @Autowired
+  public ShowJobs(
+      final MusicMakerProperties props,
+      final SongStore songs,
+      final ShowStore store,
+      final Media media,
+      final ScenePlanner planner,
+      final ArtClient art) {
+    this(
+        props,
+        songs,
+        store,
+        media,
+        planner,
+        art,
+        Executors.newVirtualThreadPerTaskExecutor(),
+        Clock.systemUTC());
+  }
+
+  // One collaborator per step of the job.
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  ShowJobs(
+      final MusicMakerProperties props,
+      final SongStore songs,
+      final ShowStore store,
+      final Media media,
+      final ScenePlanner planner,
+      final ArtClient art,
+      final ExecutorService executor,
+      final Clock clock) {
+    this.props = props;
+    this.songs = songs;
+    this.store = store;
+    this.media = media;
+    this.planner = planner;
+    this.art = art;
+    this.executor = executor;
+    this.clock = clock;
+  }
+
+  /**
+   * Starts a slideshow.
+   *
+   * @param request what it is made from
+   * @return the id to poll with {@link #get(String)}
+   */
+  public String submit(final Request request) {
+    final Instant cutoff = clock.instant().minus(RETENTION);
+    jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
+    final String id = UUID.randomUUID().toString();
+    jobs.put(id, new Job(id, Stage.AUDIO, request.title(), 0, 0, null, null));
+    executor.execute(() -> make(id, request));
+    return id;
+  }
+
+  /**
+   * A job, or a slideshow kept by an earlier run.
+   *
+   * @param id the id {@link #submit(Request)} returned
+   * @return where it is, or empty if unknown
+   */
+  public Optional<Job> get(final String id) {
+    final Job job = jobs.get(id);
+    if (job != null) return Optional.of(job);
+    return store
+        .find(id)
+        .map(
+            s -> new Job(s.id(), Stage.DONE, s.title(), s.slides(), s.slides(), null, s.created()));
+  }
+
+  /**
+   * Starts making a kept slideshow's MP4, unless it is there or being made.
+   *
+   * @param id the slideshow's id
+   * @return false if there is no such slideshow
+   */
+  public boolean film(final String id) {
+    final Optional<Show> show = store.find(id);
+    if (show.isEmpty()) return false;
+    if (video(id) == Video.NONE && filming.add(id)) executor.execute(() -> film(show.get()));
+    return true;
+  }
+
+  /**
+   * Where a slideshow's MP4 is.
+   *
+   * @param id the slideshow's id
+   * @return ready, being made, or none
+   */
+  public Video video(final String id) {
+    if (store.file(id, "video.mp4").isPresent()) return Video.READY;
+    return filming.contains(id) ? Video.MAKING : Video.NONE;
+  }
+
+  /** How many pictures are painted for audio of this length. */
+  static int pictures(final double seconds, final int most) {
+    return Math.clamp(Math.round(seconds / SECONDS_A_SLIDE), FEWEST, Math.max(FEWEST, most));
+  }
+
+  private void make(final String id, final Request request) {
+    String title = request.title();
+    String error = NO_AUDIO;
+    try {
+      final Path folder = store.create(id);
+      final Path audio = folder.resolve("audio.mp3");
+      final Optional<Song> song = songs.find(request.songId());
+      if (song.isPresent()) {
+        Files.copy(songs.file(song.get().id(), "mp3"), audio, StandardCopyOption.REPLACE_EXISTING);
+        if (title.isEmpty()) title = song.get().title();
+      } else if (request.audio() != null) {
+        media.writeMp3(request.audio(), audio);
+      } else {
+        throw new IOException("no audio was given");
+      }
+      if (title.isEmpty()) title = "Slideshow";
+      final double seconds = media.seconds(audio);
+      final boolean painted = request.photos().isEmpty();
+      error = painted ? NO_ART : NO_PHOTOS;
+      final int slides =
+          painted
+              ? paint(id, title, folder, song, request.about(), seconds)
+              : photos(id, title, folder, request.photos());
+      final Instant now = clock.instant();
+      store.save(new Show(id, title, song.map(Song::id).orElse(""), seconds, slides, painted, now));
+      jobs.put(id, new Job(id, Stage.DONE, title, slides, slides, null, now));
+      log.info("ShowJobs: {} done, \"{}\", {} pictures, {} s", id, title, slides, (int) seconds);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      fail(id, title, error, e);
+    } catch (Exception e) {
+      fail(id, title, error, e);
+    } finally {
+      discard(request.audio());
+      request.photos().forEach(ShowJobs::discard);
+    }
+  }
+
+  /** The user's photos as slides; ones that can't be read are left out. */
+  private int photos(final String id, final String title, final Path folder, final List<Path> in)
+      throws IOException, InterruptedException {
+    int kept = 0;
+    for (final Path photo : in) {
+      jobs.put(id, new Job(id, Stage.PICTURES, title, kept, in.size(), null, null));
+      try {
+        media.writeJpeg(photo, folder.resolve("slide-" + kept + ".jpg"), PHOTO_SIDE);
+        kept++;
+      } catch (IOException e) {
+        log.warn("ShowJobs: {} skips a photo -- {}", id, e.getMessage());
+      }
+    }
+    if (kept == 0) throw new IOException("no photo could be read");
+    return kept;
+  }
+
+  /** Painted slides: the song's cover first when it has one, then one picture per scene. */
+  private int paint(
+      final String id,
+      final String title,
+      final Path folder,
+      final Optional<Song> song,
+      final String about,
+      final double seconds)
+      throws IOException, InterruptedException {
+    final String text = song.map(Song::lyrics).orElse(about);
+    final List<String> scenes = planner.plan(title, text, pictures(seconds, props.maxSlides()));
+    int made = 0;
+    final Optional<Path> cover = song.flatMap(s -> songs.cover(s.id()));
+    if (cover.isPresent()) {
+      Files.copy(cover.get(), folder.resolve("slide-0.jpg"), StandardCopyOption.REPLACE_EXISTING);
+      made = 1;
+    }
+    final int total = made + scenes.size();
+    final Path png = folder.resolve("painting.png");
+    for (final String scene : scenes) {
+      jobs.put(id, new Job(id, Stage.PICTURES, title, made, total, null, null));
+      Files.write(png, art.paint(ArtClient.Kind.SLIDE, scene));
+      media.writeJpeg(png, folder.resolve("slide-" + made + ".jpg"), PHOTO_SIDE);
+      made++;
+    }
+    Files.deleteIfExists(png);
+    return made;
+  }
+
+  private void fail(final String id, final String title, final String error, final Exception e) {
+    final String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+    log.warn("ShowJobs: {} failed: {}", id, detail);
+    store.remove(id);
+    jobs.put(id, new Job(id, Stage.ERROR, title, 0, 0, error, clock.instant()));
+  }
+
+  private void film(final Show show) {
+    final String id = show.id();
+    final Path folder = store.folder(id);
+    final Path working = folder.resolve("video.part");
+    try {
+      final List<Path> slides = new java.util.ArrayList<>();
+      for (int i = 0; i < show.slides(); i++) slides.add(folder.resolve("slide-" + i + ".jpg"));
+      media.video(
+          slides, Timeline.of(show.seconds(), show.slides()), folder.resolve("audio.mp3"), working);
+      Files.move(working, folder.resolve("video.mp4"), StandardCopyOption.REPLACE_EXISTING);
+      log.info("ShowJobs: {} has its video", id);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      log.warn("ShowJobs: {} video interrupted", id);
+    } catch (Exception e) {
+      log.warn("ShowJobs: no video for {} -- {}", id, e.getMessage());
+    } finally {
+      filming.remove(id);
+      discard(working);
+    }
+  }
+
+  private static void discard(final @Nullable Path file) {
+    if (file == null) return;
+    try {
+      Files.deleteIfExists(file);
+    } catch (IOException e) {
+      log.warn("ShowJobs: can't remove {} -- {}", file, e.toString());
+    }
+  }
+
+  /** Stops accepting work and interrupts running jobs on shutdown. */
+  @PreDestroy
+  public void shutdown() {
+    executor.shutdownNow();
+  }
+}

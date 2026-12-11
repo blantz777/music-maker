@@ -19,7 +19,8 @@ class SongControllerTest {
 
   private final SongJobs jobs = mock(SongJobs.class);
   private final SongStore store = mock(SongStore.class);
-  private final SongController controller = new SongController(jobs, store);
+  private final CoverJobs covers = mock(CoverJobs.class);
+  private final SongController controller = new SongController(jobs, store, covers);
 
   @Test
   void choicesAreTheCatalog() {
@@ -85,5 +86,26 @@ class SongControllerTest {
 
     when(store.audio("nope")).thenReturn(Optional.empty());
     assertThat(controller.audio("nope").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void theCoverIsServedOnceItIsPainted() {
+    final Path jpeg = Path.of("/songs/id-1.jpg");
+    when(covers.state("id-1")).thenReturn(CoverJobs.State.READY);
+    when(store.cover("id-1")).thenReturn(Optional.of(jpeg));
+    final ResponseEntity<FileSystemResource> res = controller.cover("id-1");
+    assertThat(res.getStatusCode().value()).isEqualTo(200);
+    assertThat(res.getHeaders().getContentType()).hasToString("image/jpeg");
+    assertThat(res.getHeaders().getCacheControl()).isEqualTo("max-age=2592000");
+    assertThat(res.getBody().getPath()).isEqualTo(jpeg.toString());
+  }
+
+  @Test
+  void aCoverBeingPaintedIs202AndNoCoverIs404() {
+    when(covers.state("id-1")).thenReturn(CoverJobs.State.PAINTING);
+    assertThat(controller.cover("id-1").getStatusCode().value()).isEqualTo(202);
+    when(covers.state("id-2")).thenReturn(CoverJobs.State.NONE);
+    when(store.cover("id-2")).thenReturn(Optional.empty());
+    assertThat(controller.cover("id-2").getStatusCode().value()).isEqualTo(404);
   }
 }

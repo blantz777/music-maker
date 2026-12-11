@@ -1,0 +1,328 @@
+// Slideshows: pictures that slowly zoom and fade into each other while a song (or any uploaded
+// recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
+// server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
+
+import { busy, el, escHtml, panel, rest, sleep } from './ui.js'
+
+export const PENDING_SHOW_KEY = 'musicmaker.pendingShow'
+// Polling: every 3 s; give up after 10 failed polls in a row.
+export const SHOW_POLL_MS = 3000
+const MAX_FAILURES = 10
+// How far a picture is zoomed while it is on screen, as in the MP4.
+const ZOOM = 0.1
+const NOTE = 'It’s fine to leave this page; come back and the slideshow will be here.'
+
+let hooks = { home: () => {} }
+let source = null
+let mode = 'photos'
+let run = 0
+let current = null
+let animation = null
+
+function remember(value) {
+  try {
+    if (value === null) localStorage.removeItem(PENDING_SHOW_KEY)
+    else localStorage.setItem(PENDING_SHOW_KEY, JSON.stringify(value))
+  } catch { /* private browsing: resume just won't work */ }
+}
+
+function pending() {
+  try { return JSON.parse(localStorage.getItem(PENDING_SHOW_KEY)) } catch { return null }
+}
+
+// ── What is on screen at a moment ────────────────────────────────────────────
+
+/**
+ * The pictures on screen `t` seconds in: the segment that has started last, and under it the one
+ * before while the new one fades in. Each is {slide, opacity, scale, layer}; layers alternate so
+ * a picture keeps its <img> for as long as it is shown.
+ */
+export function frame(timeline, fade, t) {
+  if (!timeline.length) return []
+  let i = 0
+  while (i + 1 < timeline.length && timeline[i + 1].start <= t) i++
+  const at = n => {
+    const s = timeline[n]
+    const p = Math.min(1, Math.max(0, (t - s.start) / s.seconds))
+    return { slide: s.slide, layer: n % 2, scale: n % 2 === 0 ? 1 + ZOOM * p : 1 + ZOOM - ZOOM * p }
+  }
+  const top = { ...at(i), opacity: i === 0 ? 1 : Math.min(1, (t - timeline[i].start) / fade) }
+  return top.opacity < 1 ? [{ ...at(i - 1), opacity: 1 }, top] : [top]
+}
+
+function render() {
+  if (!current) return
+  const shown = frame(current.timeline, current.fade, el('show-player').currentTime || 0)
+  for (const layer of [0, 1]) {
+    const img = el(`show-layer-${layer}`)
+    const pic = shown.find(s => s.layer === layer)
+    if (!pic) {
+      img.style.opacity = '0'
+      continue
+    }
+    const url = `/api/shows/${current.id}/slides/${pic.slide}`
+    if (img.dataset.url !== url) {
+      img.dataset.url = url
+      img.src = url
+    }
+    img.style.opacity = String(pic.opacity)
+    img.style.transform = `scale(${pic.scale.toFixed(4)})`
+    img.style.zIndex = pic === shown[shown.length - 1] ? '2' : '1'
+  }
+}
+
+function animate() {
+  if (animation !== null) cancelAnimationFrame(animation)
+  render()
+  animation = requestAnimationFrame(animate)
+}
+
+function still() {
+  if (animation !== null) cancelAnimationFrame(animation)
+  animation = null
+  render()
+}
+
+// ── The form ─────────────────────────────────────────────────────────────────
+
+/** Whether the form holds enough to make a slideshow. */
+function ready() {
+  if (!source && !el('show-audio').files.length) return false
+  if (mode === 'photos') return el('show-photos').files.length > 0
+  return Boolean(source) || Boolean(el('show-about').value.trim())
+}
+
+function renderForm() {
+  el('show-source').textContent = source
+    ? `For the song “${source.title}”.`
+    : 'For any recording: a song, a voice memo, a speech.'
+  el('show-audio-field').classList.toggle('hidden', Boolean(source))
+  el('show-mode-photos').classList.toggle('selected', mode === 'photos')
+  el('show-mode-paint').classList.toggle('selected', mode === 'paint')
+  el('show-photos-field').classList.toggle('hidden', mode !== 'photos')
+  el('show-about-field').classList.toggle('hidden', mode !== 'paint' || Boolean(source))
+  el('show-note').textContent = mode === 'photos'
+    ? 'The photos fill the whole recording, each fading into the next.'
+    : `Pictures are painted ${source ? 'from the lyrics' : 'from your description'}, one for ` +
+      'about every 20 seconds: up to eight, a little under a minute each.'
+  el('btn-show-make').disabled = !ready()
+}
+
+/** Opens the form: for a Music Maker song ({id, title}), or for an uploaded recording (null). */
+export function openShowForm(song) {
+  leave()
+  source = song
+  mode = 'photos'
+  el('show-form').reset()
+  el('show-title').value = song ? song.title : ''
+  el('show-error').classList.add('hidden')
+  renderForm()
+  panel('showform')
+}
+
+function formError(message) {
+  rest()
+  remember(null)
+  panel('showform')
+  renderForm()
+  el('show-error').textContent = `⚠ ${message || 'Something went wrong. Please try again.'}`
+  el('show-error').classList.remove('hidden')
+}
+
+async function make(e) {
+  e.preventDefault()
+  if (!ready()) return
+  const form = new FormData()
+  form.append('title', el('show-title').value)
+  if (source) form.append('songId', source.id)
+  else form.append('audio', el('show-audio').files[0])
+  if (mode === 'photos') for (const photo of el('show-photos').files) form.append('photos', photo)
+  else form.append('about', el('show-about').value)
+  working({ stage: 'AUDIO' })
+  try {
+    const res = await fetch('/api/shows', { method: 'POST', body: form })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.error)
+    remember({ id: body.id, mode })
+    await poll(body.id)
+  } catch (err) {
+    formError(err.message)
+  }
+}
+
+// ── Making it ────────────────────────────────────────────────────────────────
+
+function working(job) {
+  el('working-lyrics-card').classList.add('hidden')
+  if (job.stage === 'AUDIO') return busy('🎧', 'Getting the audio ready…', NOTE)
+  const n = `${Math.min(job.done + 1, job.total)} of ${job.total}`
+  return mode === 'photos'
+    ? busy('🖼️', `Getting photo ${n} ready…`, NOTE)
+    : busy('🎨', `Painting picture ${n}…`, NOTE)
+}
+
+/** Asks after the slideshow until it is done or has failed. */
+async function poll(id) {
+  const mine = ++run
+  let failures = 0
+  while (mine === run) {
+    let job = null
+    try {
+      const res = await fetch(`/api/shows/${id}`)
+      if (res.status === 404) return formError('That slideshow is gone. Please make it again.')
+      if (res.ok) job = await res.json()
+    } catch { /* counted below */ }
+    if (mine !== run) return
+    if (!job) {
+      if (++failures >= MAX_FAILURES) return formError('The Music Maker stopped answering. Please try again.')
+    } else if (job.stage === 'DONE') {
+      return openShow(job)
+    } else if (job.stage === 'ERROR') {
+      return formError(job.error)
+    } else {
+      failures = 0
+      working(job)
+    }
+    await sleep(SHOW_POLL_MS)
+  }
+}
+
+// ── Playing it ───────────────────────────────────────────────────────────────
+
+function openShow(job) {
+  run++
+  rest()
+  remember(null)
+  current = job
+  for (const layer of [0, 1]) {
+    el(`show-layer-${layer}`).removeAttribute('src')
+    delete el(`show-layer-${layer}`).dataset.url
+  }
+  el('show-title-text').textContent = job.title
+  el('show-player').src = `/api/shows/${job.id}/audio`
+  panel('show')
+  render()
+  video(job.video)
+  if (job.video === 'MAKING') watchVideo(job.id)
+  loadShows()
+}
+
+/** The video row for a state: READY has the link, MAKING the note, NONE the button. */
+function video(state, failed = false) {
+  el('btn-show-video').classList.toggle('hidden', state !== 'NONE')
+  el('show-video-link').classList.toggle('hidden', state !== 'READY')
+  el('show-video-link').href = `/api/shows/${current.id}/video`
+  el('show-video-note').textContent = state === 'MAKING'
+    ? '🎬 Making the video… the download appears here in a minute.'
+    : failed ? '⚠ The video couldn’t be made. Please try again.' : ''
+}
+
+async function film() {
+  const id = current.id
+  video('MAKING')
+  try {
+    const res = await fetch(`/api/shows/${id}/video`, { method: 'POST' })
+    if (!res.ok) throw new Error()
+  } catch {
+    if (current && current.id === id) video('NONE', true)
+    return
+  }
+  await watchVideo(id)
+}
+
+/** Asks after the video until it is there (READY) or has failed (back to NONE). */
+async function watchVideo(id) {
+  const mine = ++run
+  let failures = 0
+  while (mine === run) {
+    await sleep(SHOW_POLL_MS)
+    if (mine !== run) return
+    let state = null
+    try {
+      const res = await fetch(`/api/shows/${id}`)
+      if (res.ok) state = (await res.json()).video
+    } catch { /* counted below */ }
+    if (mine !== run) return
+    if (state === 'READY') return video('READY')
+    if (state === 'NONE' || (!state && ++failures >= MAX_FAILURES)) return video('NONE', true)
+    if (state) failures = 0
+  }
+}
+
+async function openKept(id) {
+  try {
+    const res = await fetch(`/api/shows/${id}`)
+    if (!res.ok) throw new Error()
+    const job = await res.json()
+    if (job.stage !== 'DONE') throw new Error()
+    openShow(job)
+  } catch {
+    loadShows()
+  }
+}
+
+/** Stops whatever the slideshow pages are doing: polling, playing, animating. */
+function leave() {
+  run++
+  rest()
+  el('show-player').pause()
+  if (animation !== null) cancelAnimationFrame(animation)
+  animation = null
+  current = null
+}
+
+async function loadShows() {
+  let shows = []
+  try {
+    const res = await fetch('/api/shows')
+    if (res.ok) shows = await res.json()
+  } catch { /* the list is a nicety */ }
+  el('shows-list').innerHTML = shows.map(s =>
+    `<button type="button" class="earlier-song" data-id="${escHtml(s.id)}">
+      <span>${escHtml(s.title)}</span>
+      <span class="earlier-sub">${s.slides} pictures · ${escHtml(new Date(s.created).toLocaleDateString())}</span>
+    </button>`).join('')
+}
+
+// ── Start ────────────────────────────────────────────────────────────────────
+
+/** Wires the slideshow pages; `home` shows the song wizard's first page. */
+export async function startShows(given) {
+  hooks = given
+  source = null
+  mode = 'photos'
+  current = null
+  animation = null
+  const home = () => {
+    leave()
+    hooks.home()
+  }
+  el('btn-any-audio').addEventListener('click', () => openShowForm(null))
+  el('btn-show-back').addEventListener('click', home)
+  el('btn-show-home').addEventListener('click', home)
+  el('show-form').addEventListener('submit', make)
+  el('show-form').addEventListener('input', renderForm)
+  el('show-form').addEventListener('change', renderForm)
+  for (const m of ['photos', 'paint']) {
+    el(`show-mode-${m}`).addEventListener('click', () => {
+      mode = m
+      renderForm()
+    })
+  }
+  el('shows-list').addEventListener('click', e => {
+    const show = e.target.closest('.earlier-song')
+    if (show) openKept(show.dataset.id)
+  })
+  el('btn-show-video').addEventListener('click', film)
+  const player = el('show-player')
+  player.addEventListener('play', animate)
+  for (const stop of ['pause', 'ended']) player.addEventListener(stop, still)
+  for (const moved of ['timeupdate', 'seeked']) player.addEventListener(moved, render)
+  await loadShows()
+  const waiting = pending()
+  if (waiting) {
+    mode = waiting.mode
+    working({ stage: 'AUDIO' })
+    await poll(waiting.id)
+  }
+}

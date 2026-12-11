@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { $, CHOICES, boot, flush, next, pick, reply, text, type, visible } from './helpers.js'
+import { $, CHOICES, boot, calls, flush, next, pick, reply, text, type, visible } from './helpers.js'
 
 const ANSWERS = {
   to: 'Dana', from: 'Brian', occasion: 'Birthday', relationship: 'sister', tone: 'funny',
@@ -86,7 +86,7 @@ describe('the questions', () => {
     expect(document.querySelector('.choice.selected')).toBeNull()
     next()
     expect(text('question')).toBe('Who is Dana to you?')
-    expect([...document.querySelectorAll('.choice')].map(b => b.textContent))
+    expect([...document.querySelectorAll('#answer .choice')].map(b => b.textContent))
       .toEqual(['My sister', 'My friend'])
     $('btn-back').click()
     expect($('input').value).toBe('Bar mitzvah')
@@ -96,10 +96,14 @@ describe('the questions', () => {
     saveAnswers()
     const { app } = await boot()
     toLastPage(app)
+    expect(text('question')).toBe('What should the cover show?')
+    expect($('btn-next').textContent).toBe('🎵 Make my song')
+    expect($('btn-next').disabled).toBe(false)
+    $('btn-back').click()
     expect(text('question')).toBe('How long?')
     expect(document.querySelector('.choice.selected').textContent).toBe('Short')
     expect($('input')).toBeNull()
-    expect($('btn-next').textContent).toBe('🎵 Make my song')
+    expect($('btn-next').textContent).toBe('Next')
     expect(text('hint')).toContain('Short songs')
   })
 
@@ -134,6 +138,7 @@ describe('making a song', () => {
     await flush()
     expect(visible('panel-working')).toBe(true)
     expect(text('working-title')).toBe('Writing the lyrics…')
+    expect(text('working-sub')).toContain('A song takes a couple of minutes')
     expect(visible('working-lyrics-card')).toBe(false)
     expect(JSON.parse(fetchMock.mock.calls.find(c => c[1]?.method === 'POST')[1].body)).toEqual(ANSWERS)
     expect(localStorage.getItem('musicmaker.pendingSong')).toBe('"song-1"')
@@ -167,7 +172,7 @@ describe('making a song', () => {
     await flush()
     expect(visible('panel-wizard')).toBe(true)
     expect(text('error-box')).toBe('⚠ The music model isn’t answering.')
-    expect(text('question')).toBe('How long?')
+    expect(text('question')).toBe('What should the cover show?')
   })
 
   it('shows what the server says when it refuses the answers, or a general message', async () => {
@@ -330,5 +335,82 @@ describe('earlier songs', () => {
 
   it('knows the test choices', () => {
     expect(CHOICES.occasions).toContain('Birthday')
+  })
+})
+
+describe('the cover', () => {
+  const COVER = 'GET /api/songs/song-1/cover'
+  const open = async routes => {
+    const booted = await boot({
+      'GET /api/songs': reply([{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-04T10:00:00Z' }]),
+      'GET /api/songs/song-1': reply(DONE),
+      ...routes,
+    })
+    document.querySelector('.earlier-song').click()
+    await flush()
+    return booted
+  }
+
+  it('shows it when it is there, and nothing when the song has none', async () => {
+    await open({ [COVER]: reply(null) })
+    expect(visible('song-cover')).toBe(true)
+    expect($('song-cover').getAttribute('src')).toBe('/api/songs/song-1/cover')
+    expect(visible('song-cover-note')).toBe(false)
+
+    const { app, fetchMock } = await open({})
+    expect(visible('song-cover')).toBe(false)
+    expect(visible('song-cover-note')).toBe(false)
+    await vi.advanceTimersByTimeAsync(app.COVER_MS * 3)
+    expect(calls(fetchMock, 'GET', '/api/songs/song-1/cover')).toHaveLength(1)
+  })
+
+  it('says it is being painted, and keeps asking until it is there', async () => {
+    const { app, fetchMock } = await open({
+      [COVER]: [reply(null, { status: 202 }), new Error('offline'), reply(null)],
+    })
+    expect(visible('song-cover-note')).toBe(true)
+    expect(visible('song-cover')).toBe(false)
+    await vi.advanceTimersByTimeAsync(app.COVER_MS)
+    expect(visible('song-cover-note')).toBe(true)
+    await vi.advanceTimersByTimeAsync(app.COVER_MS)
+    expect(visible('song-cover')).toBe(true)
+    expect(visible('song-cover-note')).toBe(false)
+    await vi.advanceTimersByTimeAsync(app.COVER_MS * 3)
+    expect(calls(fetchMock, 'GET', '/api/songs/song-1/cover')).toHaveLength(3)
+  })
+
+  it('stops saying so when the painting fails, or never ends', async () => {
+    let booted = await open({ [COVER]: [reply(null, { status: 202 }), reply(null, { status: 404 })] })
+    expect(visible('song-cover-note')).toBe(true)
+    await vi.advanceTimersByTimeAsync(booted.app.COVER_MS)
+    expect(visible('song-cover-note')).toBe(false)
+    expect(visible('song-cover')).toBe(false)
+
+    booted = await open({ [COVER]: reply(null, { status: 202 }) })
+    await vi.advanceTimersByTimeAsync(booted.app.COVER_MS * 89)
+    expect(visible('song-cover-note')).toBe(true)
+    await vi.advanceTimersByTimeAsync(booted.app.COVER_MS)
+    expect(visible('song-cover-note')).toBe(false)
+    expect(calls(booted.fetchMock, 'GET', '/api/songs/song-1/cover')).toHaveLength(90)
+  })
+
+  it('stops asking once the song is left', async () => {
+    let hold
+    const { app, fetchMock } = await open({
+      [COVER]: [reply(null, { status: 202 }), () => new Promise(r => { hold = r })],
+    })
+    await vi.advanceTimersByTimeAsync(app.COVER_MS)
+    $('btn-change').click()
+    hold(reply(null))
+    await flush()
+    expect(visible('song-cover')).toBe(false)
+    await vi.advanceTimersByTimeAsync(app.COVER_MS * 3)
+    expect(calls(fetchMock, 'GET', '/api/songs/song-1/cover')).toHaveLength(2)
+
+    const again = await open({ [COVER]: reply(null, { status: 202 }) })
+    $('btn-song-show').click()
+    await vi.advanceTimersByTimeAsync(again.app.COVER_MS * 3)
+    expect(calls(again.fetchMock, 'GET', '/api/songs/song-1/cover')).toHaveLength(1)
+    expect(visible('panel-showform')).toBe(true)
   })
 })

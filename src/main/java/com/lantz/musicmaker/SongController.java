@@ -21,16 +21,19 @@ public class SongController {
 
   private final SongJobs jobs;
   private final SongStore store;
+  private final CoverJobs covers;
 
   /**
    * Creates the controller.
    *
    * @param jobs makes songs
    * @param store keeps them
+   * @param covers paints their covers
    */
-  public SongController(final SongJobs jobs, final SongStore store) {
+  public SongController(final SongJobs jobs, final SongStore store, final CoverJobs covers) {
     this.jobs = jobs;
     this.store = store;
+    this.covers = covers;
   }
 
   /**
@@ -104,6 +107,26 @@ public class SongController {
                         HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + fileName(id) + "\"")
                     .body(new FileSystemResource(mp3)))
+        .orElseGet(() -> ResponseEntity.notFound().build());
+  }
+
+  /**
+   * A finished song's cover, which is painted after the song is made.
+   *
+   * @param id the song's id
+   * @return 200 with the JPEG; 202 while it is being painted; 404 if there is none
+   */
+  @GetMapping("/songs/{id}/cover")
+  public ResponseEntity<FileSystemResource> cover(@PathVariable final String id) {
+    if (covers.state(id) == CoverJobs.State.PAINTING) return ResponseEntity.accepted().build();
+    return store
+        .cover(id)
+        .map(
+            jpeg ->
+                ResponseEntity.ok()
+                    .contentType(MediaType.IMAGE_JPEG)
+                    .cacheControl(CacheControl.maxAge(java.time.Duration.ofDays(30)))
+                    .body(new FileSystemResource(jpeg)))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
 

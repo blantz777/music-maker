@@ -20,7 +20,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * Makes songs in the background: the lyrics are written, then the music model sings them, then the
- * song is kept. The page polls a job by its id, which is also the finished song's id.
+ * song is kept and its cover is started ({@link CoverJobs}). The page polls a job by its id, which
+ * is also the finished song's id.
  */
 @Service
 public class SongJobs {
@@ -77,6 +78,7 @@ public class SongJobs {
   private final LyricsWriter writer;
   private final MusicClient music;
   private final SongStore store;
+  private final CoverJobs covers;
   private final ExecutorService executor;
   private final Clock clock;
 
@@ -86,21 +88,34 @@ public class SongJobs {
    * @param writer writes the lyrics
    * @param music plays the song
    * @param store keeps it
+   * @param covers paints its cover afterwards
    */
   @Autowired
-  public SongJobs(final LyricsWriter writer, final MusicClient music, final SongStore store) {
-    this(writer, music, store, Executors.newVirtualThreadPerTaskExecutor(), Clock.systemUTC());
+  public SongJobs(
+      final LyricsWriter writer,
+      final MusicClient music,
+      final SongStore store,
+      final CoverJobs covers) {
+    this(
+        writer,
+        music,
+        store,
+        covers,
+        Executors.newVirtualThreadPerTaskExecutor(),
+        Clock.systemUTC());
   }
 
   SongJobs(
       final LyricsWriter writer,
       final MusicClient music,
       final SongStore store,
+      final CoverJobs covers,
       final ExecutorService executor,
       final Clock clock) {
     this.writer = writer;
     this.music = music;
     this.store = store;
+    this.covers = covers;
     this.executor = executor;
     this.clock = clock;
   }
@@ -149,8 +164,10 @@ public class SongJobs {
               SongSound.seconds(lyrics.text()),
               Catalog.tempo(request.tempo()).bpm());
       final Instant now = clock.instant();
-      store.save(new Song(id, lyrics.title(), lyrics.text(), style, request, now), mp3);
+      final Song song = new Song(id, lyrics.title(), lyrics.text(), style, request, now);
+      store.save(song, mp3);
       jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, null, now));
+      covers.start(song);
       log.info("SongJobs: {} done, \"{}\", {} bytes", id, lyrics.title(), mp3.length);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

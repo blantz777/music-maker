@@ -19,8 +19,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * Finished songs on disk: {@code <id>.mp3} and {@code <id>.json} (the {@link Song}) in {@code
- * music-maker.songs-dir}. Only the newest {@code music-maker.max-songs} are kept.
+ * Finished songs on disk: {@code <id>.mp3}, {@code <id>.json} (the {@link Song}) and, once it is
+ * painted, the cover {@code <id>.jpg}, in {@code music-maker.songs-dir}. Only the newest {@code
+ * music-maker.max-songs} are kept.
  */
 @Service
 public class SongStore {
@@ -70,6 +71,7 @@ public class SongStore {
       // The JSON first: a song stops being listed before its audio goes.
       Files.deleteIfExists(dir.resolve(old.id() + ".json"));
       Files.deleteIfExists(dir.resolve(old.id() + ".mp3"));
+      Files.deleteIfExists(dir.resolve(old.id() + ".jpg"));
       log.info("SongStore: dropped {} ({}), past the newest {}", old.id(), old.title(), keep);
     }
   }
@@ -95,6 +97,29 @@ public class SongStore {
     if (!ID.matcher(id).matches()) return Optional.empty();
     final Path mp3 = dir.resolve(id + ".mp3");
     return Files.isRegularFile(mp3) ? Optional.of(mp3) : Optional.empty();
+  }
+
+  /**
+   * A kept song's cover.
+   *
+   * @param id the song's id
+   * @return the JPEG file, or empty if there is none (yet)
+   */
+  public Optional<Path> cover(final String id) {
+    if (!ID.matcher(id).matches()) return Optional.empty();
+    final Path jpeg = dir.resolve(id + ".jpg");
+    return Files.isRegularFile(jpeg) ? Optional.of(jpeg) : Optional.empty();
+  }
+
+  /**
+   * Where a kept song's files are: the cover painter writes beside them.
+   *
+   * @param id the song's id
+   * @param extension {@code mp3}, {@code jpg} or a working file's
+   * @return the path, whether or not the file exists
+   */
+  Path file(final String id, final String extension) {
+    return dir.resolve(id + "." + extension);
   }
 
   /**

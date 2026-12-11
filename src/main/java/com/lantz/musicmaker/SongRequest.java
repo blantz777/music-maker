@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param howMet how the two met
  * @param thinkOf what {@code from} thinks of when thinking of {@code to}
  * @param facts anything else worth a line
+ * @param cover what the song's cover should show; empty leaves it to Music Maker
  */
 public record SongRequest(
     String to,
@@ -35,7 +36,8 @@ public record SongRequest(
     String length,
     String howMet,
     String thinkOf,
-    String facts) {
+    String facts,
+    String cover) {
 
   /** Longest name kept. */
   static final int NAME_MAX = 40;
@@ -64,6 +66,7 @@ public record SongRequest(
     howMet = clean(howMet, LONG_MAX);
     thinkOf = clean(thinkOf, LONG_MAX);
     facts = clean(facts, LONG_MAX);
+    cover = clean(cover, LONG_MAX);
   }
 
   /**
