@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,8 +37,11 @@ public class ScenePlanner {
         light, the things in it. Follow what the words are about, from start to end.
       - When the request says what the pictures should bring out, let that decide their subjects,
         setting and look, and let the words decide the order.
-      - Describe people only in general terms (a woman, two friends, a child); never use a name.
-      - Nothing with writing on it: no cards, signs, banners, labels, books or captions.
+      - The words may name people and places. Never copy a name into a description: a named
+        person becomes "a woman", "an older man", "two friends", "a child".
+      - No numbers, ages, years or dates in a description.
+      - Nothing with writing on it: no cards, signs, neon, banners, labels, books or captions.
+      - Describe only what a camera would see. No narrator, no "symbolizing", no feelings named.
       - Each picture is one single scene: no collage, split frame or montage.
       Nothing else: no titles, no bullet points, no notes before or after.
       Example of a whole answer for two pictures:
@@ -47,7 +52,8 @@ public class ScenePlanner {
 
   /** Ends every request: the model follows the format better when it is the last thing it reads. */
   static final String FORMAT =
-      "\n\nAnswer with the Style line, then one numbered line per picture, and nothing else.";
+      "\n\nAnswer with the Style line, then one numbered line per picture, and nothing else."
+          + " Remember: no names of people, no numbers, nothing with writing on it.";
 
   /** Comes before what the user wants the pictures to bring out. */
   static final String WISHES = "\n\nWhat the pictures should bring out:\n";
@@ -68,6 +74,20 @@ public class ScenePlanner {
   private static final Pattern SCENE =
       Pattern.compile(
           "(?i)^\\W*(?:(?:picture|scene|image|slide)\\s*)?\\d+\\s*(?:[.):–—-]\\s*(.*))?$");
+
+  /** A capitalized word inside a line: in lyrics, most often a name. */
+  private static final Pattern NAMED = Pattern.compile("(?<=[\\p{L},;] )\\p{Lu}\\p{Ll}+");
+
+  /** A number, with what is written onto it (27, 1999, 3rd, 2,000). */
+  private static final Pattern NUMBER = Pattern.compile("\\b\\d[\\d,.]*(?:st|nd|rd|th)?\\b\\s*");
+
+  /** Capitalized inside a line of lyrics without being a name. */
+  private static final Set<String> PLAIN =
+      Set.of(
+          "You", "We", "He", "She", "They", "It", "And", "But", "The", "An", "My", "Your", "Our",
+          "Oh", "When", "What", "Through", "Right", "Even", "Now", "In", "On", "To", "For", "With",
+          "That", "This", "So", "If", "All", "Let", "Still", "Then", "Just", "No", "Yes");
+
   private static final Pattern LABEL =
       Pattern.compile("^[-•\\s]*(?:[A-Za-z][A-Za-z ]{0,24}:\\s*)?");
 
@@ -129,7 +149,39 @@ public class ScenePlanner {
                     .withMaxTokens(props.lyricsMaxTokens())),
             count);
     if (scenes.isEmpty()) throw new IllegalStateException("scenes: the model described none");
-    return scenes;
+    final Set<String> names = names(text);
+    return scenes.stream().map(scene -> scrub(scene, names)).toList();
+  }
+
+  /**
+   * The names in a text: its words that are capitalized inside a line, common words left out.
+   *
+   * @param text a song's lyrics or the words heard in a recording
+   * @return the names, in order
+   */
+  static Set<String> names(final String text) {
+    final Set<String> names = new TreeSet<>();
+    final Matcher named = NAMED.matcher(text);
+    while (named.find()) {
+      if (!PLAIN.contains(named.group())) names.add(named.group());
+    }
+    return names;
+  }
+
+  /**
+   * Takes out of a picture's description what the image model would write into the picture: the
+   * names (the model is told to leave them out, and sometimes doesn't) and any number.
+   *
+   * @param scene a picture's description
+   * @param names the names in the words the pictures follow
+   * @return the description with "the person" for each name and no numbers
+   */
+  static String scrub(final String scene, final Set<String> names) {
+    String clean = NUMBER.matcher(scene).replaceAll("");
+    for (final String name : names) {
+      clean = clean.replaceAll("\\b" + Pattern.quote(name) + "\\b", "the person");
+    }
+    return clean;
   }
 
   /**

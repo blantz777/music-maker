@@ -124,6 +124,27 @@ class ScenePlannerTest {
   }
 
   @Test
+  void namesFromTheWordsAndNumbersAreTakenOutOfThePictures() {
+    final String words =
+        "We met in a neighborhood bar, Wendy You laughed\nVegas lights and a promise\n"
+            + "Oh Dana; Biscuit sings along, said Mary-Lou and O'Brien";
+    assertThat(ScenePlanner.names(words)).containsExactly("Biscuit", "Dana", "Mary", "Wendy");
+    assertThat(ScenePlanner.names("no names here. Just words\nAnd Lines")).containsExactly("Lines");
+    when(provider.answer(any()))
+        .thenReturn(
+            "Style: warm film\n1. Wendy enters a bar, 27 years ago, Wendy's smile and Wendys hat."
+                + "\n2. The 3rd of 2,000 lights over Dana, in 1999.");
+    assertThat(planner.plan("T", words, "", 2))
+        .containsExactly(
+            "the person enters a bar, years ago, the person's smile and Wendys hat."
+                + " Style: warm film."
+                + ScenePlanner.NO_WORDS,
+            "The of lights over the person, in ." + " Style: warm film." + ScenePlanner.NO_WORDS);
+    assertThat(ScenePlanner.scrub("A dog. And 7 cats", java.util.Set.of()))
+        .isEqualTo("A dog. And cats");
+  }
+
+  @Test
   void veryLongTextIsCutAndNoScenesIsAnError() {
     when(provider.answer(any())).thenReturn("1. A lake");
     planner.plan("T", "a".repeat(ScenePlanner.ABOUT_MAX), "", 1);
