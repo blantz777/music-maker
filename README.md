@@ -55,7 +55,7 @@ photo slideshows work as before; covers and painted slideshows don't appear.
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture. Reads the answer leniently (the model sometimes writes a brief per picture). |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
-| `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds. The page and the video both follow it. |
+| `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |
 | `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |
 | `frontend/` | The wizard (vanilla JS, Vite, Vitest). `STEPS` in `src/app.js` is the list of pages; answers and a song in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 

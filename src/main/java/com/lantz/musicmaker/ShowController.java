@@ -125,7 +125,7 @@ public class ShowController {
               view.put("seconds", s.seconds());
               view.put("slides", s.slides());
               view.put("fade", Timeline.FADE);
-              view.put("timeline", Timeline.of(s.seconds(), s.slides()));
+              view.put("timeline", Timeline.of(s.seconds(), s.slides(), s.painted()));
               view.put("video", jobs.video(id));
             });
     return ResponseEntity.ok(view);

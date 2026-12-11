@@ -371,7 +371,10 @@ public class ShowJobs {
       final List<Path> slides = new java.util.ArrayList<>();
       for (int i = 0; i < show.slides(); i++) slides.add(folder.resolve("slide-" + i + ".jpg"));
       media.video(
-          slides, Timeline.of(show.seconds(), show.slides()), folder.resolve("audio.mp3"), working);
+          slides,
+          Timeline.of(show.seconds(), show.slides(), show.painted()),
+          folder.resolve("audio.mp3"),
+          working);
       Files.move(working, folder.resolve("video.mp4"), StandardCopyOption.REPLACE_EXISTING);
       log.info("ShowJobs: {} has its video", id);
     } catch (InterruptedException e) {

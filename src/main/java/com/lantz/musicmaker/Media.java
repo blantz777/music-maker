@@ -217,7 +217,7 @@ public class Media {
       final Timeline.Segment segment = timeline.get(i);
       args.add("-i");
       args.add(slides.get(segment.slide()).toString());
-      filter.append(picture(i, segment.seconds()));
+      filter.append(picture(i, segment.seconds(), segment.move()));
       if (i > 0) {
         filter.append(
             String.format(
@@ -264,14 +264,23 @@ public class Media {
 
   /**
    * The filters that turn input {@code i} into {@code [v<i>]}: fitted over a blurred fill, then
-   * zoomed for as long as it is on screen, in on even pictures and out on odd ones.
+   * moved for as long as it is on screen: zoomed in (move 0) or out (1), or panned right (2) or
+   * left (3) at full zoom.
    */
-  static String picture(final int i, final double seconds) {
+  static String picture(final int i, final double seconds, final int move) {
     final int frames = (int) Math.ceil(seconds * FPS);
     final String zoom =
-        i % 2 == 0
-            ? String.format(Locale.ROOT, "1+%.2f*on/%d", ZOOM, frames)
-            : String.format(Locale.ROOT, "%.2f-%.2f*on/%d", 1 + ZOOM, ZOOM, frames);
+        switch (move) {
+          case 0 -> String.format(Locale.ROOT, "1+%.2f*on/%d", ZOOM, frames);
+          case 1 -> String.format(Locale.ROOT, "%.2f-%.2f*on/%d", 1 + ZOOM, ZOOM, frames);
+          default -> String.format(Locale.ROOT, "%.2f", 1 + ZOOM);
+        };
+    final String across =
+        switch (move) {
+          case 2 -> String.format(Locale.ROOT, "(iw-iw/zoom)*on/%d", frames);
+          case 3 -> String.format(Locale.ROOT, "(iw-iw/zoom)*(1-on/%d)", frames);
+          default -> "iw/2-(iw/zoom/2)";
+        };
     final String size = WIDTH + ":" + HEIGHT;
     return "["
         + i
@@ -304,7 +313,9 @@ public class Media {
         + 2 * HEIGHT
         + ",zoompan=z='"
         + zoom
-        + "':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d="
+        + "':x='"
+        + across
+        + "':y='ih/2-(ih/zoom/2)':d="
         + frames
         + ":s="
         + WIDTH

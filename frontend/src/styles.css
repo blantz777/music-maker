@@ -134,3 +134,11 @@ audio { width: 100%; }
 }
 input[type="file"] { width: 100%; font-size: 16px; padding: 10px 0; }
 #shows .btn-outline { margin-top: 12px; }
+
+/* ── A slideshow's preview: wider than the page's column, as large as the window allows ── */
+#panel-show {
+  --show-width: max(min(640px, 100vw - 56px), min(1200px, 100vw - 56px, (100vh - 330px) * 16 / 9));
+  width: var(--show-width);
+  margin-left: calc((100% - var(--show-width)) / 2);
+}
+#show-player { zoom: 1.5; margin-top: 8px; }

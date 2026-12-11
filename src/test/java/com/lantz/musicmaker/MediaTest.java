@@ -207,7 +207,7 @@ class MediaTest {
 
   @Test
   void onePictureIsFittedOverABlurredFillAndZoomed() {
-    assertThat(Media.picture(0, 10))
+    assertThat(Media.picture(0, 10, 0))
         .isEqualTo(
             "[0:v]split[a0][b0];"
                 + "[a0]scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,"
@@ -217,12 +217,15 @@ class MediaTest {
                 + "zoompan=z='1+0.10*on/250':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
                 + ":d=250:s=1280x720:fps=25,setsar=1,format=yuv420p[v0];");
     // Odd pictures zoom out, and a part of a frame counts as a frame.
-    assertThat(Media.picture(3, 10.01))
+    assertThat(Media.picture(3, 10.01, 1))
         .startsWith("[3:v]split[a3][b3];")
         .contains("zoompan=z='1.10-0.10*on/251':")
         .contains(":d=251:")
         .endsWith("[v3];");
-    assertThat(Media.picture(2, 4)).contains("z='1+0.10*on/100'");
+    assertThat(Media.picture(2, 4, 0)).contains("z='1+0.10*on/100'");
+    assertThat(Media.picture(1, 4, 2))
+        .contains("zoompan=z='1.10':x='(iw-iw/zoom)*on/100':y='ih/2-(ih/zoom/2)':d=100");
+    assertThat(Media.picture(1, 4, 3)).contains("z='1.10':x='(iw-iw/zoom)*(1-on/100)':y=");
   }
 
   @Test
@@ -251,12 +254,12 @@ class MediaTest {
     assertThat(command.get(14)).isEqualTo("-filter_complex");
     assertThat(command.get(15))
         .isEqualTo(
-            Media.picture(0, 7.75)
-                + Media.picture(1, 7.75)
+            Media.picture(0, 7.75, 0)
+                + Media.picture(1, 7.75, 1)
                 + "[v0][v1]xfade=transition=fade:duration=1.000:offset=6.750[x1];"
-                + Media.picture(2, 7.75)
+                + Media.picture(2, 7.75, 3)
                 + "[x1][v2]xfade=transition=fade:duration=1.000:offset=13.500[x2];"
-                + Media.picture(3, 7.75)
+                + Media.picture(3, 7.75, 0)
                 + "[x2][v3]xfade=transition=fade:duration=1.000:offset=20.250[x3]");
     assertThat(command.subList(16, command.size()))
         .containsExactly(
@@ -289,7 +292,7 @@ class MediaTest {
     media.video(
         List.of(Path.of("/s/0.jpg")), Timeline.of(5, 1), Path.of("/s/a.mp3"), Path.of("/s/o.mp4"));
     final List<String> command = ran(Media.SLOW);
-    assertThat(command.get(9)).isEqualTo(Media.picture(0, 5).replaceAll(";$", ""));
+    assertThat(command.get(9)).isEqualTo(Media.picture(0, 5, 0).replaceAll(";$", ""));
     assertThat(command).containsSequence("-map", "[v0]", "-map", "1:a").contains("5.000");
   }
 

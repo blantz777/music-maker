@@ -34,8 +34,8 @@ describe('what is on screen', () => {
   it('is one picture, slowly zoomed in, or out on every second one', async () => {
     const { frame } = await import('../src/show.js')
     expect(frame([], 1, 5)).toEqual([])
-    expect(frame(TIMELINE, 1, 0)).toEqual([{ slide: 0, layer: 0, scale: 1, opacity: 1 }])
-    expect(frame(TIMELINE, 1, 5)).toEqual([{ slide: 0, layer: 0, scale: 1.05, opacity: 1 }])
+    expect(frame(TIMELINE, 1, 0)).toEqual([{ slide: 0, layer: 0, scale: 1, shift: 0, opacity: 1 }])
+    expect(frame(TIMELINE, 1, 5)).toEqual([{ slide: 0, layer: 0, scale: 1.05, shift: 0, opacity: 1 }])
     const [second] = frame(TIMELINE, 1, 14)
     expect(second).toMatchObject({ slide: 1, layer: 1, opacity: 1 })
     expect(second.scale).toBeCloseTo(1.05)
@@ -51,8 +51,13 @@ describe('what is on screen', () => {
     expect(frame(TIMELINE, 2, 9.5)[1].opacity).toBe(0.25)
     expect(frame(TIMELINE, 1, 9)).toHaveLength(2)
     expect(frame(TIMELINE, 1, 10)).toHaveLength(1)
-    expect(frame(TIMELINE, 1, 99)).toEqual([{ slide: 2, layer: 0, scale: 1.1, opacity: 1 }])
-    expect(frame(TIMELINE, 1, -1)).toEqual([{ slide: 0, layer: 0, scale: 1, opacity: 1 }])
+    expect(frame(TIMELINE, 1, 99)).toEqual([{ slide: 2, layer: 0, scale: 1.1, shift: 0, opacity: 1 }])
+    const pans = [{ slide: 0, start: 0, seconds: 10, move: 2 }, { slide: 1, start: 9, seconds: 10, move: 3 }]
+    expect(frame(pans, 1, 0)[0]).toMatchObject({ scale: 1.1, shift: 100 * 0.1 / 2.2 })
+    expect(frame(pans, 1, 5)[0].shift).toBeCloseTo(0)
+    expect(frame(pans, 1, 19)[0].shift).toBeCloseTo(100 * 0.1 / 2.2)
+    expect(frame(pans, 1, 10)[0].shift).toBeCloseTo(-0.8 * 100 * 0.1 / 2.2)
+    expect(frame(TIMELINE, 1, -1)).toEqual([{ slide: 0, layer: 0, scale: 1, shift: 0, opacity: 1 }])
   })
 })
 

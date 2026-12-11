@@ -10,6 +10,8 @@ export const SHOW_POLL_MS = 3000
 const MAX_FAILURES = 10
 // How far a picture is zoomed while it is on screen, as in the MP4.
 const ZOOM = 0.1
+// How far a fully zoomed picture can slide to either side and still fill the frame, in percent.
+const PAN = 100 * ZOOM / (2 * (1 + ZOOM))
 const NOTE = 'It’s fine to leave this page; come back and the slideshow will be here.'
 
 let hooks = { home: () => {} }
@@ -34,8 +36,10 @@ function pending() {
 
 /**
  * The pictures on screen `t` seconds in: the segment that has started last, and under it the one
- * before while the new one fades in. Each is {slide, opacity, scale, layer}; layers alternate so
- * a picture keeps its <img> for as long as it is shown.
+ * before while the new one fades in. Each is {slide, opacity, scale, shift, layer}; layers
+ * alternate so a picture keeps its <img> for as long as it is shown. A segment's move says how its
+ * picture moves: 0 zooms in, 1 zooms out, 2 pans right and 3 pans left at full zoom (shift is the
+ * picture's sideways offset in percent of its width).
  */
 export function frame(timeline, fade, t) {
   if (!timeline.length) return []
@@ -44,7 +48,10 @@ export function frame(timeline, fade, t) {
   const at = n => {
     const s = timeline[n]
     const p = Math.min(1, Math.max(0, (t - s.start) / s.seconds))
-    return { slide: s.slide, layer: n % 2, scale: n % 2 === 0 ? 1 + ZOOM * p : 1 + ZOOM - ZOOM * p }
+    const move = s.move ?? n % 2
+    const scale = move === 0 ? 1 + ZOOM * p : move === 1 ? 1 + ZOOM - ZOOM * p : 1 + ZOOM
+    const shift = move < 2 ? 0 : (move === 2 ? 1 : -1) * PAN * (1 - 2 * p)
+    return { slide: s.slide, layer: n % 2, scale, shift }
   }
   const top = { ...at(i), opacity: i === 0 ? 1 : Math.min(1, (t - timeline[i].start) / fade) }
   return top.opacity < 1 ? [{ ...at(i - 1), opacity: 1 }, top] : [top]
@@ -66,7 +73,8 @@ function render() {
       img.src = url
     }
     img.style.opacity = String(pic.opacity)
-    img.style.transform = `scale(${pic.scale.toFixed(4)})`
+    img.style.transform = `scale(${pic.scale.toFixed(4)})` +
+      (pic.shift ? ` translateX(${pic.shift.toFixed(3)}%)` : '')
     img.style.zIndex = pic === shown[shown.length - 1] ? '2' : '1'
   }
 }
@@ -106,7 +114,7 @@ function renderForm() {
   el('show-note').textContent = mode === 'photos'
     ? 'The photos fill the whole recording, each fading into the next.'
     : `Pictures are painted ${source ? 'from the lyrics' : FROM}, one for ` +
-      'about every 20 seconds: up to eight, a little under a minute each.'
+      'about every 20 seconds: up to twelve, a little under a minute each.'
   el('btn-show-make').disabled = !ready()
 }
 

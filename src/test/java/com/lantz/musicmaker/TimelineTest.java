@@ -32,6 +32,22 @@ class TimelineTest {
   }
 
   @Test
+  void paintedPicturesStayLongerAndEveryPictureMovesAnotherWayEachRound() {
+    // 8 painted pictures over 202 s: once each, about 26 s; as photos they come round 3 times.
+    assertThat(Timeline.of(202, 8, true)).hasSize(8);
+    assertThat(Timeline.of(202, 8, false)).hasSize(24);
+    assertThat(Timeline.of(8 * Timeline.PAINTED, 8, true)).hasSize(8);
+    assertThat(Timeline.of(8 * Timeline.PAINTED + 0.5, 8, true)).hasSize(16);
+    assertThat(Timeline.of(60, 5))
+        .extracting(Timeline.Segment::move)
+        .containsExactly(0, 1, 2, 3, 0);
+    // Round two starts one move on, so picture 0 zooms in, then out, then pans.
+    assertThat(Timeline.of(72, 2))
+        .extracting(Timeline.Segment::move)
+        .containsExactly(0, 1, 3, 0, 2, 3);
+  }
+
+  @Test
   void aVeryLongPieceStopsAddingSegments() {
     // 2 pictures over an hour would take 150 rounds: capped at MOST segments.
     final List<Timeline.Segment> t = Timeline.of(3600, 2);
@@ -49,6 +65,6 @@ class TimelineTest {
     assertThat(Timeline.of(0, 3)).isEmpty();
     assertThat(Timeline.of(-1, 3)).isEmpty();
     assertThat(Timeline.of(30, -1)).isEmpty();
-    assertThat(Timeline.of(0.5, 1)).containsExactly(new Timeline.Segment(0, 0, 0.5));
+    assertThat(Timeline.of(0.5, 1)).containsExactly(new Timeline.Segment(0, 0, 0.5, 0));
   }
 }
