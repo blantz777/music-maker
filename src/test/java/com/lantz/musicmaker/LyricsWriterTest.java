@@ -51,10 +51,12 @@ class LyricsWriterTest {
             Relationship: Dana is Brian's sister
             Occasion: Birthday
             Tone: funny and light, with affectionate jokes
+            Teasing: plenty of teasing about their quirks and habits, always clearly affectionate
             Music style: Country
             How they met: shared a bunk bed in Ohio
             What Brian thinks of when thinking of Dana: her laugh
             Other facts: loves kayaking
+            Leave out entirely: her ex Kevin
 
             Sections, in this order: [Verse 1] [Chorus] [Verse 2] [Chorus] [Outro]
 
@@ -65,7 +67,7 @@ class LyricsWriterTest {
   void promptLeavesOutWhatWasNotAnsweredAndKeepsATypedStyle() {
     final SongRequest r =
         new SongRequest(
-            "Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "", "");
+            "Dana", "Brian", "", "", "", "", "sea shanty", "", "", "", "", "", "", "", "", "", "");
     assertThat(LyricsWriter.prompt(r))
         .isEqualTo(
             """

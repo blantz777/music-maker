@@ -3,7 +3,7 @@ import { $, CHOICES, boot, calls, flush, next, pick, reply, text, type, visible 
 
 const ANSWERS = {
   to: 'Dana', from: 'Brian', occasion: 'Birthday', relationship: 'sister', tone: 'funny',
-  style: 'country', voice: 'male', tempo: 'style', length: 'short',
+  style: 'country', voice: 'male', tempo: 'style', length: 'short', teasing: 'none',
 }
 const saveAnswers = (a = ANSWERS) => localStorage.setItem('musicmaker.answers', JSON.stringify(a))
 /** Next until the last page. */

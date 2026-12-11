@@ -1,7 +1,7 @@
 // What the song wizard (app.js) and the slideshow pages (show.js) share: the panels, the error
 // box, and the "working" panel with its clock.
 
-export const PANELS = ['wizard', 'working', 'song', 'showform', 'show']
+export const PANELS = ['wizard', 'working', 'song', 'showform', 'show', 'giftform', 'gift']
 
 export const el = id => document.getElementById(id)
 export const sleep = ms => new Promise(r => setTimeout(r, ms))

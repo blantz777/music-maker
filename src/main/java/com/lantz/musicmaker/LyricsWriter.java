@@ -35,6 +35,8 @@ public class LyricsWriter {
       - Say the recipient's first name in the first verse and in the chorus.
       - The chorus is the hook: easy to sing, and word for word the same every time it appears.
       - Work in the concrete details you are given. Specific beats generic.
+      - Tease the recipient only as much as the request says, and only about the facts given.
+      - When the request lists things to leave out, never mention them or hint at them.
       - Plain words only: no digits (spell numbers out), no abbreviations, no emoji, no parentheses,
         no stage directions, no quotation marks.
       - Use exactly the section tags given, in the given order, each alone on its own line.
@@ -119,6 +121,9 @@ public class LyricsWriter {
     line(out, "Relationship: " + song.to() + " is " + song.from() + "'s ", song.relationship());
     line(out, "Occasion: ", song.occasion());
     line(out, "Tone: ", tone.lyrics());
+    // A song asked for before the question existed has no answer: the tone alone decides.
+    line(
+        out, "Teasing: ", song.teasing().isEmpty() ? "" : Catalog.teasing(song.teasing()).lyrics());
     line(
         out,
         "Music style: ",
@@ -129,6 +134,7 @@ public class LyricsWriter {
         "What " + song.from() + " thinks of when thinking of " + song.to() + ": ",
         song.thinkOf());
     line(out, "Other facts: ", song.facts());
+    line(out, "Leave out entirely: ", song.avoid());
     out.append("\n\nSections, in this order: ")
         .append(Catalog.length(song.length()).structure())
         .append("\n\n")

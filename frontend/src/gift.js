@@ -1,0 +1,130 @@
+// Gift pages: a song, alone or with one of its slideshows, behind a link for the person it is
+// for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
+// with who it is for and from and the maker's note, then plays the song or the slideshow.
+
+import { el, escHtml, panel } from './ui.js'
+
+let hooks = {}
+let song = null
+let chosen = ''
+
+/** The page's link for a gift. */
+export const giftLink = id => `${window.location.origin}/?gift=${id}`
+
+// ── Making one ───────────────────────────────────────────────────────────────
+
+/** Opens the form for a song {id, title}; `showId` preselects one of its slideshows. */
+export async function openGiftForm(given) {
+  song = { id: given.id, title: given.title }
+  chosen = given.showId || ''
+  el('gift-error').classList.add('hidden')
+  el('gift-form').classList.remove('hidden')
+  el('gift-made').classList.add('hidden')
+  el('gift-song').textContent = `“${song.title}”, on a page of its own for the person it’s for.`
+  el('gift-shows').innerHTML = ''
+  panel('giftform')
+  let shows = []
+  try {
+    const res = await fetch('/api/shows')
+    if (res.ok) shows = await res.json()
+  } catch { /* the song alone can still be given */ }
+  const mine = shows.filter(s => s.songId === song.id)
+  if (!mine.some(s => s.id === chosen)) chosen = ''
+  const options = [{ id: '', label: 'Just the song' }].concat(mine.map(s => ({
+    id: s.id,
+    label: `The song with its slideshow “${s.title}” (${s.slides} pictures)`,
+  })))
+  el('gift-shows').innerHTML = options.map(o =>
+    `<button type="button" class="choice${o.id === chosen ? ' selected' : ''}" data-show="${escHtml(o.id)}">${escHtml(o.label)}</button>`).join('')
+}
+
+function choose(e) {
+  const choice = e.target.closest('.choice')
+  if (!choice) return
+  chosen = choice.dataset.show
+  for (const b of el('gift-shows').querySelectorAll('.choice')) {
+    b.classList.toggle('selected', b === choice)
+  }
+}
+
+async function make(e) {
+  e.preventDefault()
+  el('gift-error').classList.add('hidden')
+  try {
+    const res = await fetch('/api/gifts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        songId: song.id, showId: chosen, from: el('gift-from').value, note: el('gift-note').value,
+      }),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.error)
+    el('gift-link').value = giftLink(body.id)
+    el('gift-open').href = giftLink(body.id)
+    el('btn-gift-copy').textContent = 'Copy the link'
+    el('gift-form').classList.add('hidden')
+    el('gift-made').classList.remove('hidden')
+  } catch (err) {
+    el('gift-error').textContent = `⚠ ${err.message || 'The gift page couldn’t be made. Please try again.'}`
+    el('gift-error').classList.remove('hidden')
+  }
+}
+
+async function copy() {
+  el('gift-link').select()
+  try {
+    await navigator.clipboard.writeText(el('gift-link').value)
+    el('btn-gift-copy').textContent = 'Copied ✓'
+  } catch {
+    // No clipboard here (an http page on another machine): the link is selected to copy by hand.
+    el('btn-gift-copy').textContent = 'Press ⌘C to copy'
+  }
+}
+
+// ── Opening one ──────────────────────────────────────────────────────────────
+
+/** Shows the gift's card; its button plays the slideshow, or the song when there is none. */
+export async function openGift(id) {
+  panel('gift')
+  let gift = null
+  try {
+    const res = await fetch(`/api/gifts/${encodeURIComponent(id)}`)
+    if (res.ok) gift = await res.json()
+  } catch { /* told below */ }
+  el('gift-card').classList.toggle('hidden', !gift)
+  el('gift-gone').classList.toggle('hidden', Boolean(gift))
+  if (!gift) return
+  document.title = `A song for ${gift.to}`
+  el('gift-to').textContent = gift.to
+  el('gift-from-line').textContent = `from ${gift.from}`
+  el('gift-note-text').textContent = gift.note
+  el('gift-note-text').classList.toggle('hidden', !gift.note)
+  el('btn-gift-open').onclick = () => {
+    document.body.classList.add('gift-mode')
+    el('gift-banner-for').textContent = `For ${gift.to}, from ${gift.from}`
+    el('gift-banner-note').textContent = gift.note
+    el('gift-banner').classList.remove('hidden')
+    if (gift.showId) hooks.show(gift.showId)
+    else hooks.song(gift.songId)
+  }
+}
+
+// ── Start ────────────────────────────────────────────────────────────────────
+
+/**
+ * Wires the gift pages. Hooks: song(id) and show(id) open one to play, newShow(song) opens the
+ * slideshow form for a song, back(song) returns to the song.
+ */
+export function startGifts(given) {
+  hooks = given
+  song = null
+  chosen = ''
+  el('gift-form').addEventListener('submit', make)
+  el('gift-shows').addEventListener('click', choose)
+  el('btn-gift-copy').addEventListener('click', copy)
+  el('btn-gift-newshow').addEventListener('click', () => hooks.newShow(song))
+  for (const b of ['btn-gift-back', 'btn-gift-done']) {
+    el(b).addEventListener('click', () => hooks.back(song))
+  }
+}

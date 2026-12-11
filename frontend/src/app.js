@@ -3,7 +3,8 @@
 // this service's own /api. Slideshows are in show.js.
 
 import { busy, clock, el, escHtml, panel, rest, showError, sleep } from './ui.js'
-import { openShowForm, startShows } from './show.js'
+import { openGift, openGiftForm, startGifts } from './gift.js'
+import { openKept, openShowForm, startShows } from './show.js'
 
 export { clock, escHtml }
 
@@ -44,7 +45,14 @@ export const STEPS = [
   { id: 'facts', kind: 'long', ask: () => 'Anything else the song should mention?',
     hint: 'Hobbies, pets, favorite sayings, inside jokes, a big year.',
     placeholder: 'e.g. Loves kayaking, burns every pizza, has a beagle named Biscuit' },
+  { id: 'avoid', kind: 'long', ask: () => 'Anything the song should leave out?',
+    hint: 'Sore subjects, names, anything that wouldn’t be funny to them. Leave this empty if ' +
+      'nothing is off-limits.',
+    placeholder: 'e.g. Her ex, the job she just left' },
   { id: 'tone', kind: 'choice', list: 'tones', required: true, ask: () => 'How should it feel?' },
+  { id: 'teasing', kind: 'choice', list: 'teasings', required: true,
+    ask: a => `How much should it tease ${a.to}?`,
+    hint: 'From none at all to a full roast. It only ever teases about what you’ve told it.' },
   { id: 'style', kind: 'choice', list: 'styles', other: true, required: true,
     ask: () => 'What style of music?' },
   { id: 'voice', kind: 'choice', list: 'voices', required: true, ask: () => 'Who should sing it?' },
@@ -57,7 +65,7 @@ export const STEPS = [
     placeholder: 'e.g. A red kayak on a calm lake at sunrise, watercolor' },
 ]
 
-const DEFAULTS = { tempo: 'style', length: 'short' }
+const DEFAULTS = { tempo: 'style', length: 'short', teasing: 'none' }
 const STAGES = {
   LYRICS: ['✍️', 'Writing the lyrics…'],
   MUSIC: ['🎤', 'Singing your song…'],
@@ -332,7 +340,21 @@ export async function start() {
     coverRun++
     openShowForm({ id: e.currentTarget.dataset.id, title: e.currentTarget.dataset.title })
   })
-  const shows = startShows({ home: () => wizard(0) })
+  el('btn-song-gift').addEventListener('click', () => {
+    coverRun++
+    const { id, title } = el('btn-song-show').dataset
+    openGiftForm({ id, title })
+  })
+  startGifts({
+    song: openSong,
+    show: openKept,
+    newShow: song => openShowForm(song),
+    back: song => openSong(song.id),
+  })
+  const shows = startShows({ home: () => wizard(0), gift: openGiftForm })
+  // A gift's link: the page is the gift, not the wizard.
+  const gift = new URLSearchParams(window.location.search).get('gift')
+  if (gift) return openGift(gift)
   el('earlier-list').addEventListener('click', e => {
     const song = e.target.closest('.earlier-song')
     if (song) openSong(song.dataset.id)

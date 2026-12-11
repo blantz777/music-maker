@@ -122,6 +122,7 @@ public class ShowController {
         .find(id)
         .ifPresent(
             s -> {
+              view.put("songId", s.songId());
               view.put("seconds", s.seconds());
               view.put("slides", s.slides());
               view.put("fade", Timeline.FADE);
@@ -134,7 +135,8 @@ public class ShowController {
   /**
    * The slideshows made so far.
    *
-   * @return id, title, picture count and when, newest first
+   * @return id, title, the song it plays (empty for uploaded audio), picture count and when, newest
+   *     first
    */
   @GetMapping
   public List<Map<String, Object>> shows() {
@@ -144,6 +146,7 @@ public class ShowController {
                 Map.<String, Object>of(
                     "id", s.id(),
                     "title", s.title(),
+                    "songId", s.songId(),
                     "slides", s.slides(),
                     "created", s.created().toString()))
         .toList();

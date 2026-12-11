@@ -24,8 +24,12 @@ class SongRequestTest {
             "line one\nline two",
             null,
             null,
-            "  a red\tkayak ");
+            "  a red\tkayak ",
+            " ROAST ",
+            " her\tex ");
     assertThat(r.cover()).isEqualTo("a red kayak");
+    assertThat(r.teasing()).isEqualTo("roast");
+    assertThat(r.avoid()).isEqualTo("her ex");
     assertThat(r.to()).isEqualTo("Dana");
     assertThat(r.occasion()).isEqualTo("Birth day");
     assertThat(r.voice()).isEqualTo("male");
@@ -53,7 +57,9 @@ class SongRequestTest {
             null,
             null,
             "a".repeat(SongRequest.LONG_MAX - 1) + " b",
-            "c".repeat(SongRequest.LONG_MAX + 1));
+            "c".repeat(SongRequest.LONG_MAX + 1),
+            "",
+            "");
     assertThat(r.cover()).hasSize(SongRequest.LONG_MAX);
     assertThat(r.to()).hasSize(SongRequest.NAME_MAX);
     assertThat(r.from()).hasSize(SongRequest.NAME_MAX);

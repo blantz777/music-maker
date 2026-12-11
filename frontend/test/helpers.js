@@ -10,6 +10,7 @@ export const CHOICES = {
   relationships: ['sister', 'friend'],
   styles: [{ id: 'country', label: 'Country' }, { id: 'pop', label: 'Pop' }],
   tones: [{ id: 'funny', label: 'Funny' }],
+  teasings: [{ id: 'none', label: 'None, keep it sweet' }, { id: 'roast', label: 'No mercy' }],
   tempos: [{ id: 'style', label: 'Whatever suits the style' }, { id: 'slow', label: 'Slow' }],
   lengths: [{ id: 'short', label: 'Short' }, { id: 'full', label: 'Full song' }],
   voices: [{ id: 'female', label: 'A woman’s voice' }, { id: 'male', label: 'A man’s voice' }],

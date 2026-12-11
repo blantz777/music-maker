@@ -32,6 +32,15 @@ public final class Catalog {
   public record Tone(String id, String label, String lyrics, String tags) {}
 
   /**
+   * How much the song teases the person it is for.
+   *
+   * @param id the id the page sends
+   * @param label what the page shows
+   * @param lyrics what the lyric writer is told
+   */
+  public record Teasing(String id, String label, String lyrics) {}
+
+  /**
    * How fast the song is.
    *
    * @param id the id the page sends
@@ -171,6 +180,21 @@ public final class Catalog {
           new Tone(
               "inspiring", "Inspiring", "encouraging and proud of them", "uplifting, inspiring"));
 
+  /** How much teasing is offered, from none to a roast. */
+  public static final List<Teasing> TEASINGS =
+      List.of(
+          new Teasing("none", "None, keep it sweet", "none at all; nothing at their expense"),
+          new Teasing("little", "A little", "a little gentle teasing, nothing that could sting"),
+          new Teasing(
+              "plenty",
+              "Plenty",
+              "plenty of teasing about their quirks and habits, always clearly affectionate"),
+          new Teasing(
+              "roast",
+              "No mercy",
+              "a full roast of their quirks and habits: bold and cheeky, never cruel, never about"
+                  + " looks, health or money, and ending on real affection"));
+
   /** Tempos offered. */
   public static final List<Tempo> TEMPOS =
       List.of(
@@ -211,6 +235,7 @@ public final class Catalog {
     all.put("relationships", RELATIONSHIPS);
     all.put("styles", STYLES);
     all.put("tones", TONES);
+    all.put("teasings", TEASINGS);
     all.put("tempos", TEMPOS);
     all.put("lengths", LENGTHS);
     all.put("voices", VOICES);
@@ -235,6 +260,16 @@ public final class Catalog {
    */
   public static Tone tone(final String id) {
     return TONES.stream().filter(t -> t.id().equals(id)).findFirst().orElse(TONES.get(0));
+  }
+
+  /**
+   * The amount of teasing with this id.
+   *
+   * @param id a teasing id
+   * @return it, or none when unknown
+   */
+  public static Teasing teasing(final String id) {
+    return TEASINGS.stream().filter(t -> t.id().equals(id)).findFirst().orElse(TEASINGS.get(0));
   }
 
   /**

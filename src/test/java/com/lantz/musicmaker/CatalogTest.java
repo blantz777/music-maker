@@ -10,7 +10,14 @@ class CatalogTest {
   void choicesListEveryKind() {
     assertThat(Catalog.choices())
         .containsOnlyKeys(
-            "occasions", "relationships", "styles", "tones", "tempos", "lengths", "voices");
+            "occasions",
+            "relationships",
+            "styles",
+            "tones",
+            "teasings",
+            "tempos",
+            "lengths",
+            "voices");
     assertThat(Catalog.choices().get("styles")).isSameAs(Catalog.STYLES);
   }
 
@@ -30,6 +37,8 @@ class CatalogTest {
   void unknownIdsFallBack() {
     assertThat(Catalog.style("sea shanty")).isEmpty();
     assertThat(Catalog.tone("").id()).isEqualTo("heartfelt");
+    assertThat(Catalog.teasing("roast").label()).isEqualTo("No mercy");
+    assertThat(Catalog.teasing("").id()).isEqualTo("none");
     assertThat(Catalog.tempo("").bpm()).isZero();
     assertThat(Catalog.length("").id()).isEqualTo("short");
     assertThat(Catalog.voice("").id()).isEqualTo("female");

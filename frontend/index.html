@@ -24,6 +24,12 @@
 
 <div class="body">
 
+  <!-- ── A gift, once it is opened: who it is for and from, above the song or slideshow ── -->
+  <div id="gift-banner" class="card gift-banner hidden">
+    <div class="gift-banner-for" id="gift-banner-for"></div>
+    <div class="gift-note" id="gift-banner-note"></div>
+  </div>
+
   <!-- ── The questions, one per page ── -->
   <div id="panel-wizard">
     <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
@@ -79,6 +85,7 @@
     </div>
     <div class="action-row">
       <button class="btn" id="btn-song-show">Make a slideshow</button>
+      <button class="btn-outline" id="btn-song-gift">🎁 Send as a gift</button>
       <button class="btn-outline" id="btn-retake">Another take</button>
       <button class="btn-outline" id="btn-change">Change my answers</button>
       <button class="btn-outline" id="btn-new">Start a new song</button>
@@ -133,7 +140,59 @@
     </div>
     <div class="action-row">
       <button class="btn" id="btn-show-video">Make a video (MP4)</button>
+      <button class="btn-outline hidden" id="btn-show-gift">🎁 Send as a gift</button>
       <button class="btn-outline" id="btn-show-home">Back to the start</button>
+    </div>
+  </div>
+
+  <!-- ── Sending a song as a gift ── -->
+  <div id="panel-giftform" class="hidden">
+    <div id="gift-error" class="error-box hidden"></div>
+    <form id="gift-form" autocomplete="off">
+      <h1 class="question">Send it as a gift</h1>
+      <div class="hint" id="gift-song"></div>
+      <label class="field-label" for="gift-from">From</label>
+      <input type="text" id="gift-from" maxlength="40"
+        placeholder="Leave empty to use the name the song was made with" />
+      <label class="field-label" for="gift-note">A note for them (optional)</label>
+      <textarea id="gift-note" maxlength="600"
+        placeholder="e.g. Happy birthday! I had this made just for you."></textarea>
+      <div class="field-label">What they get</div>
+      <div class="choices" id="gift-shows"></div>
+      <button type="button" class="btn-outline" id="btn-gift-newshow">
+        Make a slideshow for it first
+      </button>
+      <div class="btn-row">
+        <button type="button" class="btn-outline" id="btn-gift-back">Back</button>
+        <button type="submit" class="btn" id="btn-gift-make">Make the gift page</button>
+      </div>
+    </form>
+    <div class="card hidden" id="gift-made">
+      <div class="song-title">The gift page is ready</div>
+      <div class="hint">
+        Send them this link. It opens for anyone who can reach this Music Maker, so for now that
+        means someone on your home network.
+      </div>
+      <input type="text" id="gift-link" readonly />
+      <div class="action-row">
+        <button type="button" class="btn" id="btn-gift-copy">Copy the link</button>
+        <a class="btn-link" id="gift-open" target="_blank" rel="noopener">See it as they will</a>
+        <button type="button" class="btn-outline" id="btn-gift-done">Back to the song</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── A gift, as the person it is for first sees it ── -->
+  <div id="panel-gift" class="hidden">
+    <div class="card gift-card" id="gift-card">
+      <div class="gift-kicker">A song for</div>
+      <div class="gift-name" id="gift-to"></div>
+      <div class="gift-from" id="gift-from-line"></div>
+      <div class="gift-note" id="gift-note-text"></div>
+      <button type="button" class="btn" id="btn-gift-open">🎁 Open your gift</button>
+    </div>
+    <div class="hint hidden" id="gift-gone">
+      This gift isn’t here any more. Ask whoever sent it for a new link.
     </div>
   </div>
 

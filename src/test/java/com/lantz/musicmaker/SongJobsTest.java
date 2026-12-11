@@ -65,6 +65,8 @@ class SongJobsTest {
             "",
             "",
             "",
+            "",
+            "",
             "");
     when(writer.write(request)).thenReturn(new Lyrics("Dana's Day", "[Verse 1]\nOh Dana"));
     when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1, 2});

@@ -38,11 +38,25 @@ covers, on defiant: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.f
 `music-maker.ffprobe`, Homebrew's by default) do the converting. Without the art server, songs and
 photo slideshows work as before; covers and painted slideshows don't appear.
 
+## Gifts
+
+A finished song has "Send as a gift": a page of its own for the person it is for
+(`/?gift=<id>`). It opens on a card with their name, who it is from and an optional note; "Open
+your gift" then plays the song (cover, player, lyrics), or one of the song's own slideshows when
+one was chosen. The form offers the song's slideshows, or to make one first; a song's slideshow
+has the same button. A gift only points at its song and slideshow (`GiftStore`,
+`<songs-dir>/gifts/<id>.json`), so it plays for as long as those are kept
+(`music-maker.max-songs`, `music-maker.max-shows`), and its link reaches only those who can reach
+this service.
+
+The wizard also asks how much the song should tease its recipient (`Catalog.TEASINGS`, from none
+to a full roast) and what it must leave out; both go to the lyric writer.
+
 ## The pieces
 
 | File | What it does |
 |---|---|
-| `Catalog` | The choices the wizard offers (occasions, relationships, styles, tones, tempos, lengths, voices), served at `/api/choices`. A style carries the tags the music model is given; a tone carries words for the lyric writer and tags for the music model. Add or reword choices here only. |
+| `Catalog` | The choices the wizard offers (occasions, relationships, styles, tones, how much teasing, tempos, lengths, voices), served at `/api/choices`. A style carries the tags the music model is given; a tone carries words for the lyric writer and tags for the music model. Add or reword choices here only. |
 | `SongRequest` | The wizard's answers, trimmed and capped. Only the two names are required. |
 | `LyricsWriter` | The lyric prompt (`SYSTEM` rules + the answers + the sections for the chosen length) and the reading of the model's answer: title line, section headings normalized to `[Verse 1]`, markdown and typographic marks removed, at most four lines a section (two in the outro). Asks twice before giving up. |
 | `SongSound` | What the music model gets: the style tags (style + voice + tone + tempo), the lyrics with names respelled the way they sound, and the song's length in seconds, worked out from the lyrics (about two words a second). |
@@ -55,13 +69,14 @@ photo slideshows work as before; covers and painted slideshows don't appear.
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture. Reads the answer leniently (the model sometimes writes a brief per picture). |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
+| `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |
 | `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |
 | `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |
 | `frontend/` | The wizard (vanilla JS, Vite, Vitest). `STEPS` in `src/app.js` is the list of pages; answers and a song in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 
 ## Tuning how good the songs are
 
-- **Lyrics**: `LyricsWriter.SYSTEM` (the rules) and `Catalog.TONES` (what each tone asks for).
+- **Lyrics**: `LyricsWriter.SYSTEM` (the rules) `Catalog.TONES` (what each tone asks for) and `Catalog.TEASINGS` (how far the teasing goes).
   The lyric model is `music-maker.lyrics-model` (`brainiac`).
 - **Sound**: each style's `tags` in `Catalog.STYLES`; `SongSound.style` adds voice, tone and tempo.
 - **Model**: which ACE-Step models the server loads is `cluster-build/ops/music/install.sh`

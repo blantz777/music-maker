@@ -1,0 +1,181 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { $, boot, calls, flush, reply, text, type, visible } from './helpers.js'
+
+const SONG = { id: 'song-1', stage: 'DONE', title: 'Dana’s Day', lyrics: '[Verse 1]\nOh Dana' }
+const LISTED = [{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-11T10:00:00Z' }]
+const SHOWS = [
+  { id: 'show-1', title: 'Dana’s Day', songId: 'song-1', slides: 4, created: '2026-12-11T10:00:00Z' },
+  { id: 'show-2', title: 'Road trip', songId: '', slides: 9, created: '2026-12-10T10:00:00Z' },
+]
+const SHOW = {
+  id: 'show-1', stage: 'DONE', title: 'Dana’s Day', songId: 'song-1', done: 4, total: 4,
+  seconds: 28, slides: 3, fade: 1, video: 'NONE',
+  timeline: [{ slide: 0, start: 0, seconds: 28, move: 0 }],
+}
+const GIFT = {
+  id: 'g1', to: 'Dana', from: 'Brian', note: 'Happy birthday!', title: 'Dana’s Day',
+  songId: 'song-1', showId: '',
+}
+const ROUTES = {
+  'GET /api/songs': reply(LISTED),
+  'GET /api/songs/song-1': reply(SONG),
+  'GET /api/shows': reply(SHOWS),
+  'GET /api/shows/show-1': reply(SHOW),
+}
+const choices = () => [...document.querySelectorAll('#gift-shows .choice')]
+const submit = () =>
+  $('gift-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+
+/** Boots, opens the kept song and its gift form. */
+async function giftForm(routes = {}) {
+  const page = await boot({ ...ROUTES, ...routes })
+  document.querySelector('#earlier-list .earlier-song').click()
+  await flush()
+  $('btn-song-gift').click()
+  await flush()
+  return page
+}
+
+afterEach(() => {
+  window.history.pushState({}, '', '/')
+  document.body.classList.remove('gift-mode')
+})
+
+describe('sending a song as a gift', () => {
+  it('offers the song alone or with one of its own slideshows, and makes the link', async () => {
+    const { fetchMock } = await giftForm({ 'POST /api/gifts': reply({ id: 'g1' }, { status: 201 }) })
+    expect(visible('panel-giftform')).toBe(true)
+    expect(text('gift-song')).toContain('“Dana’s Day”')
+    expect(choices().map(c => c.textContent)).toEqual([
+      'Just the song', 'The song with its slideshow “Dana’s Day” (4 pictures)',
+    ])
+    expect(choices()[0].classList.contains('selected')).toBe(true)
+    $('gift-shows').click() // a click between the choices does nothing
+    choices()[1].click()
+    expect(choices().map(c => c.classList.contains('selected'))).toEqual([false, true])
+    type('gift-from', 'Your brother')
+    type('gift-note', 'Happy birthday!')
+    submit()
+    await flush()
+    expect(JSON.parse(calls(fetchMock, 'POST', '/api/gifts')[0][1].body)).toEqual({
+      songId: 'song-1', showId: 'show-1', from: 'Your brother', note: 'Happy birthday!',
+    })
+    expect(visible('gift-form')).toBe(false)
+    expect(visible('gift-made')).toBe(true)
+    expect($('gift-link').value).toBe(`${window.location.origin}/?gift=g1`)
+    expect($('gift-open').getAttribute('href')).toBe($('gift-link').value)
+  })
+
+  it('copies the link, or selects it where there is no clipboard', async () => {
+    await giftForm({ 'POST /api/gifts': reply({ id: 'g1' }, { status: 201 }) })
+    submit()
+    await flush()
+    const writeText = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    $('btn-gift-copy').click()
+    await flush()
+    expect(writeText).toHaveBeenCalledWith($('gift-link').value)
+    expect(text('btn-gift-copy')).toBe('Copied ✓')
+    vi.stubGlobal('navigator', {})
+    $('btn-gift-copy').click()
+    await flush()
+    expect(text('btn-gift-copy')).toBe('Press ⌘C to copy')
+    $('btn-gift-done').click()
+    await flush()
+    expect(visible('panel-song')).toBe(true)
+  })
+
+  it('says why a gift page couldn’t be made', async () => {
+    await giftForm({
+      'POST /api/gifts': [reply({ error: 'That song is gone.' }, { status: 400 }), new Error('')],
+    })
+    submit()
+    await flush()
+    expect(text('gift-error')).toBe('⚠ That song is gone.')
+    expect(visible('gift-form')).toBe(true)
+    submit()
+    await flush()
+    expect(text('gift-error')).toBe('⚠ The gift page couldn’t be made. Please try again.')
+  })
+
+  it('still gives the song alone when the slideshows can’t be listed', async () => {
+    await giftForm({ 'GET /api/shows': [reply(SHOWS), new Error('offline')] })
+    expect(choices().map(c => c.textContent)).toEqual(['Just the song'])
+    await giftForm({ 'GET /api/shows': [reply(SHOWS), reply({}, { status: 500 })] })
+    expect(choices()).toHaveLength(1)
+  })
+
+  it('goes back to the song, or on to make a slideshow first', async () => {
+    await giftForm()
+    $('btn-gift-back').click()
+    await flush()
+    expect(visible('panel-song')).toBe(true)
+    $('btn-song-gift').click()
+    await flush()
+    $('btn-gift-newshow').click()
+    expect(visible('panel-showform')).toBe(true)
+  })
+
+  it('is offered on a song’s slideshow, with that slideshow chosen', async () => {
+    await boot(ROUTES)
+    document.querySelector('#shows-list .earlier-song').click()
+    await flush()
+    expect(visible('btn-show-gift')).toBe(true)
+    $('btn-show-gift').click()
+    await flush()
+    expect(visible('panel-giftform')).toBe(true)
+    expect(choices().map(c => c.classList.contains('selected'))).toEqual([false, true])
+  })
+
+  it('is not offered on a slideshow of uploaded audio', async () => {
+    await boot({ ...ROUTES, 'GET /api/shows/show-1': reply({ ...SHOW, songId: '' }) })
+    document.querySelector('#shows-list .earlier-song').click()
+    await flush()
+    expect(visible('btn-show-gift')).toBe(false)
+  })
+})
+
+describe('opening a gift', () => {
+  const open = async (gift, routes = {}) => {
+    window.history.pushState({}, '', '/?gift=g1')
+    const page = await boot({ ...ROUTES, 'GET /api/gifts/g1': gift, ...routes })
+    await flush()
+    return page
+  }
+
+  it('shows who it is for and from with the note, then plays the song', async () => {
+    await open(reply(GIFT))
+    expect(visible('panel-gift')).toBe(true)
+    expect(visible('panel-wizard')).toBe(false)
+    expect(text('gift-to')).toBe('Dana')
+    expect(text('gift-from-line')).toBe('from Brian')
+    expect(text('gift-note-text')).toBe('Happy birthday!')
+    expect(visible('gift-gone')).toBe(false)
+    expect(document.title).toBe('A song for Dana')
+    $('btn-gift-open').click()
+    await flush()
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-title')).toBe('Dana’s Day')
+    expect(document.body.classList.contains('gift-mode')).toBe(true)
+    expect(visible('gift-banner')).toBe(true)
+    expect(text('gift-banner-for')).toBe('For Dana, from Brian')
+    expect(text('gift-banner-note')).toBe('Happy birthday!')
+  })
+
+  it('plays the slideshow when the gift has one, and hides an empty note', async () => {
+    await open(reply({ ...GIFT, note: '', showId: 'show-1' }))
+    expect(visible('gift-note-text')).toBe(false)
+    $('btn-gift-open').click()
+    await flush()
+    expect(visible('panel-show')).toBe(true)
+    expect(text('show-title-text')).toBe('Dana’s Day')
+  })
+
+  it('says so when the gift is gone or can’t be fetched', async () => {
+    await open(reply({}, { status: 404 }))
+    expect(visible('gift-card')).toBe(false)
+    expect(visible('gift-gone')).toBe(true)
+    await open(new Error('offline'))
+    expect(visible('gift-gone')).toBe(true)
+  })
+})

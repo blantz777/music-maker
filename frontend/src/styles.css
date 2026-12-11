@@ -142,3 +142,18 @@ input[type="file"] { width: 100%; font-size: 16px; padding: 10px 0; }
   margin-left: calc((100% - var(--show-width)) / 2);
 }
 #show-player { zoom: 1.5; margin-top: 8px; }
+
+/* ── Gifts ── */
+.gift-card { text-align: center; padding: 40px 28px; }
+.gift-kicker { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.gift-name { font-family: 'Newsreader', serif; font-size: 56px; font-weight: 600; line-height: 1.1; margin: 8px 0; }
+.gift-from { font-size: 18px; color: var(--muted); margin-bottom: 20px; }
+.gift-note { font-family: 'Newsreader', serif; font-size: 20px; font-style: italic; white-space: pre-wrap; margin: 12px 0 24px; }
+.gift-banner { text-align: center; margin-bottom: 16px; }
+.gift-banner-for { font-family: 'Newsreader', serif; font-size: 24px; font-weight: 600; }
+.gift-banner .gift-note { margin: 6px 0 0; font-size: 17px; }
+.gift-banner .gift-note:empty { display: none; }
+#gift-link { width: 100%; margin: 12px 0; }
+#btn-gift-newshow { margin-top: 12px; }
+/* The person a gift is for only listens and looks. */
+.gift-mode .action-row, .gift-mode #show-video-note, .gift-mode #show-video-link { display: none !important; }

@@ -183,6 +183,8 @@ class ShowControllerTest {
                 ID,
                 "title",
                 "Dana's \"Day\": 1/2",
+                "songId",
+                "",
                 "slides",
                 3,
                 "created",

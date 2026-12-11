@@ -211,6 +211,8 @@ function openShow(job) {
   }
   el('show-title-text').textContent = job.title
   el('show-player').src = `/api/shows/${job.id}/audio`
+  // Only a Music Maker song has a gift page; uploaded audio has no one it was written for.
+  el('btn-show-gift').classList.toggle('hidden', !job.songId)
   panel('show')
   render()
   video(job.video)
@@ -260,7 +262,7 @@ async function watchVideo(id) {
   }
 }
 
-async function openKept(id) {
+export async function openKept(id) {
   try {
     const res = await fetch(`/api/shows/${id}`)
     if (!res.ok) throw new Error()
@@ -325,6 +327,11 @@ export async function startShows(given) {
     if (show) openKept(show.dataset.id)
   })
   el('btn-show-video').addEventListener('click', film)
+  el('btn-show-gift').addEventListener('click', () => {
+    const { songId, title, id } = current
+    leave()
+    hooks.gift({ id: songId, title, showId: id })
+  })
   const player = el('show-player')
   player.addEventListener('play', animate)
   for (const stop of ['pause', 'ended']) player.addEventListener(stop, still)

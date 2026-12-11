@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
  * @param thinkOf what {@code from} thinks of when thinking of {@code to}
  * @param facts anything else worth a line
  * @param cover what the song's cover should show; empty leaves it to Music Maker
+ * @param teasing a {@link Catalog.Teasing} id: how much the song teases its recipient
+ * @param avoid what the song must leave out
  */
 public record SongRequest(
     String to,
@@ -37,7 +39,9 @@ public record SongRequest(
     String howMet,
     String thinkOf,
     String facts,
-    String cover) {
+    String cover,
+    String teasing,
+    String avoid) {
 
   /** Longest name kept. */
   static final int NAME_MAX = 40;
@@ -67,6 +71,8 @@ public record SongRequest(
     thinkOf = clean(thinkOf, LONG_MAX);
     facts = clean(facts, LONG_MAX);
     cover = clean(cover, LONG_MAX);
+    teasing = clean(teasing, NAME_MAX).toLowerCase(Locale.ROOT);
+    avoid = clean(avoid, LONG_MAX);
   }
 
   /**
