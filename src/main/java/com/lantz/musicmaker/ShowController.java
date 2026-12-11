@@ -60,7 +60,8 @@ public class ShowController {
    * @param title its title (optional)
    * @param songId the Music Maker song it plays, or
    * @param audio an uploaded recording
-   * @param about what painted pictures should show (uploaded audio without photos)
+   * @param about what painted pictures should bring out (uploaded audio without photos; optional:
+   *     the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
    * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing
    * @throws IOException if an upload can't be kept
@@ -77,7 +78,7 @@ public class ShowController {
         photos == null ? List.of() : photos.stream().filter(p -> !p.isEmpty()).toList();
     final boolean upload = audio != null && !audio.isEmpty();
     final String described = clean(about, ABOUT_MAX);
-    final String problem = problem(songId.strip(), upload, described, given.size());
+    final String problem = problem(songId.strip(), upload, given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
     final List<Path> kept = new ArrayList<>();
     for (final MultipartFile photo : given) kept.add(keep(photo));
@@ -92,14 +93,10 @@ public class ShowController {
   }
 
   /** What is missing, as a sentence for the page, or {@code null}. */
-  private @Nullable String problem(
-      final String songId, final boolean upload, final String about, final int photos) {
+  private @Nullable String problem(final String songId, final boolean upload, final int photos) {
     if (!upload && songId.isEmpty()) return "Please choose a song or an audio file.";
     if (photos > props.maxPhotos()) {
       return "Please choose at most " + props.maxPhotos() + " photos.";
-    }
-    if (upload && photos == 0 && about.isEmpty()) {
-      return "Please add photos, or say what the pictures should show.";
     }
     return null;
   }

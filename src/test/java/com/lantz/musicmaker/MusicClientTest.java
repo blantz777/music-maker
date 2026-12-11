@@ -51,7 +51,9 @@ class MusicClientTest {
             1,
             1,
             "f",
-            "p"),
+            "p",
+            "w",
+            1),
         new ObjectMapper());
   }
 

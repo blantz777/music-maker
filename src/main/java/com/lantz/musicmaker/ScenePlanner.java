@@ -33,6 +33,8 @@ public class ScenePlanner {
       - Then one line per picture, numbered "1." and up, in the order they are shown.
       - Each description is one sentence of 15 to 30 words about what is seen: the place, the
         light, the things in it. Follow what the words are about, from start to end.
+      - When the request says what the pictures should bring out, let that decide their subjects,
+        setting and look, and let the words decide the order.
       - Describe people only in general terms (a woman, two friends, a child); never use a name.
       - Nothing with writing on it: no cards, signs, banners, labels, books or captions.
       - Each picture is one single scene: no collage, split frame or montage.
@@ -46,6 +48,9 @@ public class ScenePlanner {
   /** Ends every request: the model follows the format better when it is the last thing it reads. */
   static final String FORMAT =
       "\n\nAnswer with the Style line, then one numbered line per picture, and nothing else.";
+
+  /** Comes before what the user wants the pictures to bring out. */
+  static final String WISHES = "\n\nWhat the pictures should bring out:\n";
 
   /** Added to every picture: image models like to write on things. */
   static final String NO_WORDS = " No words or letters anywhere in the picture.";
@@ -97,12 +102,16 @@ public class ScenePlanner {
    * Plans a slideshow's pictures.
    *
    * @param title the slideshow's title
-   * @param about what the audio is about: a song's lyrics, or the user's description
+   * @param about what the audio is about: a song's lyrics, the words heard in a recording, or the
+   *     user's description
+   * @param wishes what the user wants the pictures to bring out, beside what the audio is about;
+   *     empty for none
    * @param count how many pictures are wanted
    * @return what each picture shows, ready for the image model; at most {@code count}, at least one
    * @throws RuntimeException if the model can't be reached or describes no picture
    */
-  public List<String> plan(final String title, final String about, final int count) {
+  public List<String> plan(
+      final String title, final String about, final String wishes, final int count) {
     final String text = about.substring(0, Math.min(about.length(), ABOUT_MAX));
     final String prompt =
         "Title: "
@@ -111,6 +120,7 @@ public class ScenePlanner {
             + count
             + "\n\nWhat it is about:\n"
             + text
+            + (wishes.isEmpty() ? "" : WISHES + wishes)
             + FORMAT;
     final List<String> scenes =
         parse(

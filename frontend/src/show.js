@@ -85,11 +85,13 @@ function still() {
 
 // ── The form ─────────────────────────────────────────────────────────────────
 
+const FROM = 'from the words heard in the recording, and from what you ask for'
+
 /** Whether the form holds enough to make a slideshow. */
 function ready() {
   if (!source && !el('show-audio').files.length) return false
   if (mode === 'photos') return el('show-photos').files.length > 0
-  return Boolean(source) || Boolean(el('show-about').value.trim())
+  return true
 }
 
 function renderForm() {
@@ -103,7 +105,7 @@ function renderForm() {
   el('show-about-field').classList.toggle('hidden', mode !== 'paint' || Boolean(source))
   el('show-note').textContent = mode === 'photos'
     ? 'The photos fill the whole recording, each fading into the next.'
-    : `Pictures are painted ${source ? 'from the lyrics' : 'from your description'}, one for ` +
+    : `Pictures are painted ${source ? 'from the lyrics' : FROM}, one for ` +
       'about every 20 seconds: up to eight, a little under a minute each.'
   el('btn-show-make').disabled = !ready()
 }
@@ -155,6 +157,7 @@ async function make(e) {
 function working(job) {
   el('working-lyrics-card').classList.add('hidden')
   if (job.stage === 'AUDIO') return busy('🎧', 'Getting the audio ready…', NOTE)
+  if (job.stage === 'WORDS') return busy('👂', 'Listening for the words…', NOTE)
   const n = `${Math.min(job.done + 1, job.total)} of ${job.total}`
   return mode === 'photos'
     ? busy('🖼️', `Getting photo ${n} ready…`, NOTE)

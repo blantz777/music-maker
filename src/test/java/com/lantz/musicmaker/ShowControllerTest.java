@@ -114,18 +114,22 @@ class ShowControllerTest {
         .containsEntry("error", "Please choose a song or an audio file.");
     assertThat(controller.create("", "", file("empty.mp3"), "x", null).getStatusCode().value())
         .isEqualTo(400);
-    assertThat(controller.create("", "", file("a.mp3", 1), " ", List.of(file("e.jpg"))).getBody())
-        .containsEntry("error", "Please add photos, or say what the pictures should show.");
     final List<MultipartFile> six = new ArrayList<>();
     for (int i = 0; i < 6; i++) six.add(file(i + ".jpg", 1));
     assertThat(controller.create("", ID, null, "", six).getBody())
         .containsEntry("error", "Please choose at most 5 photos.");
     verify(jobs, never()).submit(any());
     assertThat(dir.resolve("tmp")).doesNotExist();
-    // Five photos are fine, and so is an upload with only a description.
+    // Five photos are fine, and so is an upload with only a description, or with nothing at all.
     assertThat(controller.create("", ID, null, "", six.subList(0, 5)).getStatusCode().value())
         .isEqualTo(202);
     assertThat(controller.create("", "", file("a.mp3", 1), "x", null).getStatusCode().value())
+        .isEqualTo(202);
+    assertThat(
+            controller
+                .create("", "", file("a.mp3", 1), " ", List.of(file("e.jpg")))
+                .getStatusCode()
+                .value())
         .isEqualTo(202);
   }
 

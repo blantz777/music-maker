@@ -23,6 +23,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxPhotos the most photos taken for one slideshow
  * @param ffmpeg the ffmpeg program (audio and photo conversion, cover art, the MP4)
  * @param ffprobe the ffprobe program (an audio file's length)
+ * @param whisperUrl the Whisper speech-to-text server, which hears a recording's words
+ * @param whisperTimeoutSeconds how long hearing one recording may take
  */
 @ConfigurationProperties(prefix = "music-maker")
 public record MusicMakerProperties(
@@ -42,4 +44,6 @@ public record MusicMakerProperties(
     @DefaultValue("8") int maxSlides,
     @DefaultValue("40") int maxPhotos,
     @DefaultValue("ffmpeg") String ffmpeg,
-    @DefaultValue("ffprobe") String ffprobe) {}
+    @DefaultValue("ffprobe") String ffprobe,
+    @DefaultValue("http://localhost:9000") String whisperUrl,
+    @DefaultValue("600") long whisperTimeoutSeconds) {}

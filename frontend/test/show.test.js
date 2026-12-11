@@ -123,7 +123,7 @@ describe('a slideshow of my photos', () => {
 })
 
 describe('a slideshow of painted pictures', () => {
-  it('needs a description for an uploaded recording', async () => {
+  it('takes a description for an uploaded recording, or none', async () => {
     const { fetchMock } = await boot({
       'POST /api/shows': reply({ id: 'show-1' }),
       'GET /api/shows/show-1': [reply({ id: 'show-1', stage: 'PICTURES', done: 0, total: 4 }), reply(SHOW)],
@@ -136,10 +136,8 @@ describe('a slideshow of painted pictures', () => {
     expect($('show-mode-photos').classList.contains('selected')).toBe(false)
     expect(visible('show-photos-field')).toBe(false)
     expect(visible('show-about-field')).toBe(true)
-    expect(text('show-note')).toContain('from your description')
-    expect($('btn-show-make').disabled).toBe(true)
-    type('show-about', '   ')
-    expect($('btn-show-make').disabled).toBe(true)
+    expect(text('show-note')).toContain('from the words heard in the recording')
+    expect($('btn-show-make').disabled).toBe(false)
     type('show-about', 'A desert road trip')
     expect($('btn-show-make').disabled).toBe(false)
     $('show-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -151,6 +149,22 @@ describe('a slideshow of painted pictures', () => {
     expect(JSON.parse(localStorage.getItem('musicmaker.pendingShow')).mode).toBe('paint')
     $('show-mode-photos').click()
     expect(visible('show-photos-field')).toBe(true)
+  })
+
+  it('listens for the words of a recording', async () => {
+    const { fetchMock } = await boot({
+      'POST /api/shows': reply({ id: 'show-1' }),
+      'GET /api/shows/show-1': [reply({ id: 'show-1', stage: 'WORDS', done: 0, total: 0 }), reply(SHOW)],
+    })
+    $('btn-any-audio').click()
+    $('show-mode-paint').click()
+    expect($('btn-show-make').disabled).toBe(true)
+    choose('show-audio', 'song.mp3')
+    expect($('btn-show-make').disabled).toBe(false)
+    $('show-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    expect(posted(fetchMock).get('about')).toBe('')
+    expect(text('working-title')).toBe('Listening for the words…')
   })
 
   it('is painted from the lyrics for a Music Maker song', async () => {

@@ -38,6 +38,15 @@ final class Songs {
 
   static MusicMakerProperties props(
       final String lyricsUrl, final String musicUrl, final String artUrl, final String dir) {
+    return props(lyricsUrl, musicUrl, artUrl, dir, "http://localhost:1");
+  }
+
+  static MusicMakerProperties props(
+      final String lyricsUrl,
+      final String musicUrl,
+      final String artUrl,
+      final String dir,
+      final String whisperUrl) {
     return new MusicMakerProperties(
         lyricsUrl,
         "key",
@@ -55,6 +64,8 @@ final class Songs {
         6,
         5,
         "/opt/homebrew/bin/ffmpeg",
-        "/opt/homebrew/bin/ffprobe");
+        "/opt/homebrew/bin/ffprobe",
+        whisperUrl,
+        2);
   }
 }

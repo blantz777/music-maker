@@ -55,10 +55,18 @@ public class ShowJobs {
   static final String NO_ART =
       "The pictures couldn't be painted just now. Please try again in a few minutes.";
 
+  /** The fewest words heard in a recording that count as its words. */
+  static final int FEWEST_WORDS = 8;
+
+  /** What the pictures are planned from when a recording has no words to go by. */
+  static final String NO_WORDS = "An instrumental piece without words. Go by its title.";
+
   /** Where a job is. */
   public enum Stage {
     /** The audio is being made ready. */
     AUDIO,
+    /** The recording is being listened to, for words to paint pictures from. */
+    WORDS,
     /** The pictures are being made ready or painted. */
     PICTURES,
     /** The slideshow is kept and can be played. */
@@ -83,7 +91,8 @@ public class ShowJobs {
    * @param title its title; empty takes the song's, or "Slideshow"
    * @param songId the Music Maker song it plays, or empty
    * @param audio an uploaded recording, when there is no song
-   * @param about what the pictures should show (painted pictures of uploaded audio)
+   * @param about what the pictures should bring out (painted pictures of uploaded audio), beside
+   *     the recording's own words, which are heard and followed; optional
    * @param photos the user's photos, in order; none has the pictures painted
    */
   public record Request(
@@ -119,6 +128,7 @@ public class ShowJobs {
   private final Media media;
   private final ScenePlanner planner;
   private final ArtClient art;
+  private final Transcriber transcriber;
   private final ExecutorService executor;
   private final Clock clock;
 
@@ -131,7 +141,10 @@ public class ShowJobs {
    * @param media converts audio and photos, and makes the MP4
    * @param planner decides what painted pictures show
    * @param art paints them
+   * @param transcriber hears the words of an uploaded recording
    */
+  // One collaborator per step of the job.
+  @SuppressWarnings("PMD.ExcessiveParameterList")
   @Autowired
   public ShowJobs(
       final MusicMakerProperties props,
@@ -139,7 +152,8 @@ public class ShowJobs {
       final ShowStore store,
       final Media media,
       final ScenePlanner planner,
-      final ArtClient art) {
+      final ArtClient art,
+      final Transcriber transcriber) {
     this(
         props,
         songs,
@@ -147,6 +161,7 @@ public class ShowJobs {
         media,
         planner,
         art,
+        transcriber,
         Executors.newVirtualThreadPerTaskExecutor(),
         Clock.systemUTC());
   }
@@ -160,6 +175,7 @@ public class ShowJobs {
       final Media media,
       final ScenePlanner planner,
       final ArtClient art,
+      final Transcriber transcriber,
       final ExecutorService executor,
       final Clock clock) {
     this.props = props;
@@ -168,6 +184,7 @@ public class ShowJobs {
     this.media = media;
     this.planner = planner;
     this.art = art;
+    this.transcriber = transcriber;
     this.executor = executor;
     this.clock = clock;
   }
@@ -295,8 +312,21 @@ public class ShowJobs {
       final String about,
       final double seconds)
       throws IOException, InterruptedException {
-    final String text = song.map(Song::lyrics).orElse(about);
-    final List<String> scenes = planner.plan(title, text, pictures(seconds, props.maxSlides()));
+    // A recording is planned from its own words, with what the user asked for as wishes; one
+    // without words is planned from what the user asked for alone, or from its title.
+    String text = song.map(Song::lyrics).orElse("");
+    String wishes = "";
+    if (song.isEmpty()) {
+      jobs.put(id, new Job(id, Stage.WORDS, title, 0, 0, null, null));
+      text = heard(id, folder.resolve("audio.mp3"));
+      if (text.isEmpty()) {
+        text = about.isEmpty() ? NO_WORDS : about;
+      } else {
+        wishes = about;
+      }
+    }
+    final List<String> scenes =
+        planner.plan(title, text, wishes, pictures(seconds, props.maxSlides()));
     int made = 0;
     final Optional<Path> cover = song.flatMap(s -> songs.cover(s.id()));
     if (cover.isPresent()) {
@@ -313,6 +343,18 @@ public class ShowJobs {
     }
     Files.deleteIfExists(png);
     return made;
+  }
+
+  /** The recording's words; empty when it has too few or can't be heard. */
+  private String heard(final String id, final Path audio) throws InterruptedException {
+    try {
+      final String words = transcriber.words(audio);
+      if (words.split("\\s+").length >= FEWEST_WORDS) return words;
+      log.info("ShowJobs: {} has no words to go by (heard \"{}\")", id, words);
+    } catch (IOException e) {
+      log.warn("ShowJobs: {} couldn't be listened to -- {}", id, e.toString());
+    }
+    return "";
   }
 
   private void fail(final String id, final String title, final String error, final Exception e) {

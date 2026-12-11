@@ -97,7 +97,7 @@ class ScenePlannerTest {
   @Test
   void theModelIsToldTheTitleTheCountAndWhatItIsAbout() {
     when(provider.answer(any())).thenReturn(ANSWER);
-    assertThat(planner.plan("Dana's Day", "she loves kayaking", 3)).hasSize(3);
+    assertThat(planner.plan("Dana's Day", "she loves kayaking", "", 3)).hasSize(3);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider).answer(sent.capture());
     assertThat(sent.getValue())
@@ -112,10 +112,22 @@ class ScenePlannerTest {
   }
 
   @Test
+  void whatThePicturesShouldBringOutFollowsWhatTheAudioIsAbout() {
+    when(provider.answer(any())).thenReturn("1. A lake");
+    planner.plan("T", "the words", "paper cut-outs", 1);
+    final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
+    verify(provider).answer(sent.capture());
+    assertThat(sent.getValue().toString())
+        .contains(
+            "What it is about:\nthe words\n\nWhat the pictures should bring out:\npaper cut-outs"
+                + ScenePlanner.FORMAT);
+  }
+
+  @Test
   void veryLongTextIsCutAndNoScenesIsAnError() {
     when(provider.answer(any())).thenReturn("1. A lake");
-    planner.plan("T", "a".repeat(ScenePlanner.ABOUT_MAX), 1);
-    planner.plan("T", "b".repeat(ScenePlanner.ABOUT_MAX + 1), 1);
+    planner.plan("T", "a".repeat(ScenePlanner.ABOUT_MAX), "", 1);
+    planner.plan("T", "b".repeat(ScenePlanner.ABOUT_MAX + 1), "", 1);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider, org.mockito.Mockito.times(2)).answer(sent.capture());
     assertThat(sent.getAllValues().get(0).toString()).contains("a".repeat(ScenePlanner.ABOUT_MAX));
@@ -123,7 +135,7 @@ class ScenePlannerTest {
         .contains("b".repeat(ScenePlanner.ABOUT_MAX))
         .doesNotContain("b".repeat(ScenePlanner.ABOUT_MAX + 1));
     when(provider.answer(any())).thenReturn("Sorry, I can't.");
-    assertThatThrownBy(() -> planner.plan("T", "x", 2))
+    assertThatThrownBy(() -> planner.plan("T", "x", "", 2))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("scenes: the model described none");
   }

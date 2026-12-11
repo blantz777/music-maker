@@ -24,8 +24,12 @@ it is ready, and it is set into the MP3 as its artwork (`<id>.jpg` beside the so
 
 A slideshow plays pictures along with a recording, each fading into the next with a slow zoom. The
 recording is a kept song or any audio file you upload; the pictures are your own photos (JPEG, PNG,
-HEIC; up to `music-maker.max-photos`) or painted from the lyrics or from your description (one for
-about every 20 seconds, 4 to `music-maker.max-slides`; under a minute each). The page plays it,
+HEIC; up to `music-maker.max-photos`) or painted from the words (one for
+about every 20 seconds, 4 to `music-maker.max-slides`; under a minute each). An uploaded
+recording's words are heard by the cluster's Whisper server (`music-maker.whisper-url`,
+`Transcriber`) and the pictures follow them, as they follow a kept song's lyrics; a description is
+optional and says what the pictures should bring out (a setting, a look, a subject). A recording
+with fewer than eight words is painted from the description alone, or from its title. The page plays it,
 and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). The newest
 `music-maker.max-shows` (10) are kept, each a folder in `music-maker.shows-dir`.
 
@@ -47,6 +51,7 @@ photo slideshows work as before; covers and painted slideshows don't appear.
 | `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (10); saving a song deletes the oldest past that. |
 | `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs`, `GET /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
+| `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture. Reads the answer leniently (the model sometimes writes a brief per picture). |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |

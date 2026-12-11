@@ -6,11 +6,13 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -36,6 +38,7 @@ class ShowJobsTest {
 
   private final Media media = mock(Media.class);
   private final ScenePlanner planner = mock(ScenePlanner.class);
+  private final Transcriber transcriber = mock(Transcriber.class);
   private final ArtClient art = mock(ArtClient.class);
   private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
   private final Clock clock =
@@ -83,13 +86,14 @@ class ShowJobsTest {
     doAnswer(call -> Files.write(call.<Path>getArgument(3), new byte[] {4}))
         .when(media)
         .video(any(), any(), any(), any());
+    when(transcriber.words(any())).thenReturn("");
     when(art.paint(any(), anyString()))
         .thenAnswer(
             call -> call.<String>getArgument(1).getBytes(java.nio.charset.StandardCharsets.UTF_8));
   }
 
   private ShowJobs jobs(final ExecutorService executor) {
-    return new ShowJobs(props, songs, store, media, planner, art, executor, clock);
+    return new ShowJobs(props, songs, store, media, planner, art, transcriber, executor, clock);
   }
 
   private Path upload(final String name, final int content) throws IOException {
@@ -127,7 +131,7 @@ class ShowJobsTest {
     assertThat(audio).doesNotExist();
     assertThat(photos.get(0)).doesNotExist();
     assertThat(photos.get(1)).doesNotExist();
-    verify(planner, never()).plan(anyString(), anyString(), anyInt());
+    verify(planner, never()).plan(anyString(), anyString(), anyString(), anyInt());
     verify(art, never()).paint(any(), anyString());
   }
 
@@ -135,7 +139,7 @@ class ShowJobsTest {
   void aSongsSlideshowIsPaintedFromItsLyricsWithItsCoverFirst() throws Exception {
     song();
     Files.write(songs.file(SONG, "jpg"), new byte[] {7});
-    when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", 5)).thenReturn(List.of("one", "two"));
+    when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", "", 5)).thenReturn(List.of("one", "two"));
     final String id = jobs.submit(new ShowJobs.Request("", SONG, null, "ignored", List.of()));
 
     final Path folder = dir.resolve("shows").resolve(id);
@@ -157,7 +161,7 @@ class ShowJobsTest {
 
   @Test
   void anUploadIsPaintedFromItsDescriptionAndNamedSlideshow() throws Exception {
-    when(planner.plan("Slideshow", "a desert road", 5)).thenReturn(List.of("one"));
+    when(planner.plan("Slideshow", "a desert road", "", 5)).thenReturn(List.of("one"));
     final String id =
         jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "a desert road", List.of()));
     assertThat(store.find(id)).contains(new Show(id, "Slideshow", "", 100.0, 1, true, NOW));
@@ -166,9 +170,78 @@ class ShowJobsTest {
             new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Slideshow", 0, 1, null, null));
     // A song without a cover starts with a painted picture too, and a given title stands.
     song();
-    when(planner.plan("Mine", "[Verse 1]\nOh Dana", 5)).thenReturn(List.of("one"));
+    when(planner.plan("Mine", "[Verse 1]\nOh Dana", "", 5)).thenReturn(List.of("one"));
     final String second = jobs.submit(new ShowJobs.Request("Mine", SONG, null, "", List.of()));
     assertThat(store.find(second)).contains(new Show(second, "Mine", SONG, 100.0, 1, true, NOW));
+  }
+
+  @Test
+  void anUploadWithoutADescriptionIsPaintedFromTheWordsHeardInIt() throws Exception {
+    final String words = "we grew up in Ohio on a squeaky bunk";
+    when(transcriber.words(any()))
+        .thenAnswer(
+            call -> {
+              final Path audio = call.getArgument(0);
+              assertThat(audio).hasFileName("audio.mp3").exists();
+              jobs.get(audio.getParent().getFileName().toString()).ifPresent(seen::add);
+              return words;
+            });
+    when(planner.plan("Slideshow", words, "", 5)).thenReturn(List.of("one"));
+    final String id = jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "", List.of()));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    assertThat(seen.get(0))
+        .isEqualTo(new ShowJobs.Job(id, ShowJobs.Stage.WORDS, "Slideshow", 0, 0, null, null));
+    assertThat(store.find(id).orElseThrow().slides()).isEqualTo(1);
+  }
+
+  @Test
+  void aRecordingWithTooFewWordsOrOneThatCantBeHeardIsPaintedFromItsTitle() throws Exception {
+    when(planner.plan("Waltz", ShowJobs.NO_WORDS, "", 5)).thenReturn(List.of("one"));
+    when(transcriber.words(any())).thenReturn("one two three four  five six\nseven");
+    final String few =
+        jobs.submit(new ShowJobs.Request("Waltz", "", upload("a.mp3", 1), "", List.of()));
+    assertThat(jobs.get(few).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    when(transcriber.words(any())).thenThrow(new IOException("down"));
+    final String down =
+        jobs.submit(new ShowJobs.Request("Waltz", "", upload("b.mp3", 1), "", List.of()));
+    assertThat(jobs.get(down).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    verify(planner, times(2)).plan("Waltz", ShowJobs.NO_WORDS, "", 5);
+    // Eight words are enough.
+    final String eight = "one two three four five six seven eight";
+    when(planner.plan("Waltz", eight, "", 5)).thenReturn(List.of("one"));
+    doReturn(eight).when(transcriber).words(any());
+    final String heard =
+        jobs.submit(new ShowJobs.Request("Waltz", "", upload("c.mp3", 1), "", List.of()));
+    assertThat(jobs.get(heard).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    verify(planner).plan("Waltz", eight, "", 5);
+  }
+
+  @Test
+  void aDescribedUploadIsPaintedFromItsWordsWithTheDescriptionAsWishes() throws Exception {
+    final String words = "we grew up in Ohio on a squeaky bunk";
+    when(transcriber.words(any())).thenReturn(words);
+    when(planner.plan("Slideshow", words, "paper cut-outs", 5)).thenReturn(List.of("one"));
+    final String id =
+        jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "paper cut-outs", List.of()));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    verify(planner).plan("Slideshow", words, "paper cut-outs", 5);
+  }
+
+  @Test
+  void aSongOrAnUploadWithPhotosIsNotListenedTo() throws Exception {
+    song();
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of("one"));
+    jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
+    jobs.submit(new ShowJobs.Request("", "", upload("b.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    verifyNoInteractions(transcriber);
+  }
+
+  @Test
+  void listeningThatIsInterruptedFailsTheJob() throws Exception {
+    when(transcriber.words(any())).thenThrow(new InterruptedException());
+    final String id = jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "", List.of()));
+    assertThat(Thread.interrupted()).isTrue();
+    assertThat(jobs.get(id).orElseThrow().error()).isEqualTo(ShowJobs.NO_ART);
   }
 
   @Test
@@ -231,7 +304,8 @@ class ShowJobsTest {
 
   @Test
   void picturesThatCantBePaintedAreAnError() throws Exception {
-    when(planner.plan(anyString(), anyString(), anyInt())).thenThrow(new IllegalStateException());
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt()))
+        .thenThrow(new IllegalStateException());
     final String id =
         jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "x", List.of()));
     assertThat(jobs.get(id))
@@ -282,7 +356,7 @@ class ShowJobsTest {
     slow.shutdown();
     verify(later).shutdownNow();
     jobs(new DirectExecutorService()).shutdown();
-    new ShowJobs(props, songs, store, media, planner, art).shutdown();
+    new ShowJobs(props, songs, store, media, planner, art, transcriber).shutdown();
   }
 
   @Test
