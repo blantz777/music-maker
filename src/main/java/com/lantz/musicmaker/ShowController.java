@@ -85,7 +85,7 @@ public class ShowController {
         new ShowJobs.Request(
             clean(title, TITLE_MAX),
             upload ? "" : songId.strip(),
-            audio != null && upload ? keep(audio) : null,
+            upload ? keep(java.util.Objects.requireNonNull(audio)) : null,
             described,
             kept);
     return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
@@ -236,6 +236,6 @@ public class ShowController {
   /** One line, without control characters, at most {@code max} long. */
   private static String clean(final String value, final int max) {
     final String oneLine = value.replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
-    return oneLine.length() <= max ? oneLine : oneLine.substring(0, max).strip();
+    return oneLine.substring(0, Math.min(oneLine.length(), max)).strip();
   }
 }

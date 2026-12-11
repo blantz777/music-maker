@@ -316,8 +316,7 @@ public class ShowJobs {
   }
 
   private void fail(final String id, final String title, final String error, final Exception e) {
-    final String detail = e.getMessage() != null ? e.getMessage() : e.toString();
-    log.warn("ShowJobs: {} failed: {}", id, detail);
+    log.warn("ShowJobs: {} failed: {}", id, e.toString());
     store.remove(id);
     jobs.put(id, new Job(id, Stage.ERROR, title, 0, 0, error, clock.instant()));
   }

@@ -93,7 +93,9 @@ class SongStoreTest {
     Files.write(store.file(ID1, "jpg"), new byte[] {9});
     assertThat(store.cover(ID1)).contains(tmp.resolve(ID1 + ".jpg"));
     assertThat(store.cover("../" + ID1)).isEmpty();
+    Files.write(tmp.resolve("nope.jpg"), new byte[] {9});
     assertThat(store.cover("nope")).isEmpty();
+    Files.delete(tmp.resolve("nope.jpg"));
 
     store.save(song(ID2, "Newer", "2026-12-02T10:00:00Z"), new byte[] {2});
     assertThat(store.cover(ID1)).isEmpty();

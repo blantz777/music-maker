@@ -152,7 +152,13 @@ class MediaTest {
         .thenReturn(new Commands.Result(1, "matches no streams"));
     assertThatThrownBy(() -> media.writeJpeg(Path.of("/a/in.txt"), Path.of("/a/out.jpg"), 1920))
         .isInstanceOf(IOException.class)
-        .hasMessage("ffmpeg failed (1): not a picture");
+        .hasMessage("ffmpeg failed (1): not a picture")
+        .satisfies(
+            e ->
+                assertThat(e.getSuppressed())
+                    .singleElement()
+                    .extracting(Throwable::getMessage)
+                    .isEqualTo("ffmpeg failed (1): matches no streams"));
   }
 
   @Test

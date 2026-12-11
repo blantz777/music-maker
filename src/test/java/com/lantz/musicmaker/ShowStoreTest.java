@@ -54,6 +54,12 @@ class ShowStoreTest {
     Files.write(dir.resolve("secret.txt"), new byte[] {1});
     assertThat(store.find("../" + dir.getFileName())).isEmpty();
     assertThat(store.find("nope")).isEmpty();
+    // A folder that isn't one of ours is not a slideshow, whatever is in it.
+    final Path stray = Files.createDirectories(dir.resolve("stray"));
+    Files.copy(dir.resolve(id(1)).resolve("show.json"), stray.resolve("show.json"));
+    Files.write(stray.resolve("audio.mp3"), new byte[] {1});
+    assertThat(store.find("stray")).isEmpty();
+    assertThat(store.file("stray", "audio.mp3")).isEmpty();
     assertThat(store.file("..", "secret.txt")).isEmpty();
     assertThat(store.file("nope", "audio.mp3")).isEmpty();
     assertThat(store.file(id(1), "")).isEmpty();

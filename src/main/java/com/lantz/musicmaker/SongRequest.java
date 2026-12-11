@@ -84,6 +84,6 @@ public record SongRequest(
   private static String clean(final @Nullable String value, final int max) {
     if (value == null) return "";
     final String oneLine = value.replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
-    return oneLine.length() <= max ? oneLine : oneLine.substring(0, max).strip();
+    return oneLine.substring(0, Math.min(oneLine.length(), max)).strip();
   }
 }

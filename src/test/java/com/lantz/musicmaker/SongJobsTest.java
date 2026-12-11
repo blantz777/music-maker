@@ -141,6 +141,17 @@ class SongJobsTest {
   }
 
   @Test
+  void aSongStillBeingMadeIsKeptWhenAnotherIsAsked() {
+    final java.util.concurrent.ExecutorService later =
+        org.mockito.Mockito.mock(java.util.concurrent.ExecutorService.class);
+    final SongJobs slow = new SongJobs(writer, music, store, covers, later, clock);
+    final String first = slow.submit(Songs.dana());
+    now.set(NOW.plus(SongJobs.RETENTION).plusSeconds(1));
+    slow.submit(Songs.dana());
+    assertThat(slow.get(first).orElseThrow().stage()).isEqualTo(SongJobs.Stage.LYRICS);
+  }
+
+  @Test
   void finishedJobsAreForgottenAfterAnHourButKeptSongsAreStillFound() {
     when(writer.write(any())).thenThrow(new IllegalStateException("no"));
     final String old = jobs.submit(Songs.dana());

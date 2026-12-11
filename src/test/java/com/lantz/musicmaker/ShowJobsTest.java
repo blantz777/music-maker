@@ -222,6 +222,14 @@ class ShowJobsTest {
   }
 
   @Test
+  void neitherASongNorAnUploadIsAnError() throws Exception {
+    final String id = jobs.submit(new ShowJobs.Request("T", "", null, "x", List.of()));
+    assertThat(jobs.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_AUDIO, NOW));
+    verify(media, never()).writeMp3(any(), any());
+  }
+
+  @Test
   void picturesThatCantBePaintedAreAnError() throws Exception {
     when(planner.plan(anyString(), anyString(), anyInt())).thenThrow(new IllegalStateException());
     final String id =

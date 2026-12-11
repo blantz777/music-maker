@@ -103,7 +103,7 @@ public class ScenePlanner {
    * @throws RuntimeException if the model can't be reached or describes no picture
    */
   public List<String> plan(final String title, final String about, final int count) {
-    final String text = about.length() <= ABOUT_MAX ? about : about.substring(0, ABOUT_MAX);
+    final String text = about.substring(0, Math.min(about.length(), ABOUT_MAX));
     final String prompt =
         "Title: "
             + title
@@ -145,8 +145,8 @@ public class ScenePlanner {
         style = styled.group(1);
       } else if (scene.matches()) {
         final String text = scene.group(1) == null ? "" : scene.group(1).strip();
-        final boolean heading = words(text) < HEADING_WORDS;
-        scenes.add(new StringBuilder(heading ? "" : text));
+        final boolean heading = text.split("\\s+").length < HEADING_WORDS;
+        scenes.add(new StringBuilder());
         headings.add(text);
         open = heading;
       } else if (open) {
@@ -165,15 +165,9 @@ public class ScenePlanner {
     return found;
   }
 
-  private static int words(final String text) {
-    return text.isEmpty() ? 0 : text.split("\\s+").length;
-  }
-
   /** The first {@link #WORDS_MAX} words. */
   private static String cut(final String text) {
     final String[] all = text.split("\\s+");
-    return all.length <= WORDS_MAX
-        ? text
-        : String.join(" ", java.util.Arrays.copyOf(all, WORDS_MAX));
+    return String.join(" ", java.util.Arrays.copyOf(all, Math.min(all.length, WORDS_MAX)));
   }
 }

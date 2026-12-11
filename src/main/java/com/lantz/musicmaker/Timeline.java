@@ -39,9 +39,10 @@ public final class Timeline {
    */
   public static List<Segment> of(final double seconds, final int slides) {
     final List<Segment> segments = new ArrayList<>();
-    if (slides <= 0 || seconds <= 0) return segments;
-    final int rounds = (int) Math.ceil(seconds / (slides * LONGEST));
-    final int count = Math.min(slides * rounds, Math.max(slides, MOST));
+    // No picture or no audio gives a count of zero or less, so nothing is added.
+    final int shown = Math.max(slides, 0);
+    final int rounds = (int) Math.ceil(seconds / (shown * LONGEST));
+    final int count = Math.min(shown * rounds, Math.max(shown, MOST));
     // Each next segment starts one fade before the one before it ends.
     final double each = (seconds + (count - 1) * FADE) / count;
     for (int i = 0; i < count; i++) {

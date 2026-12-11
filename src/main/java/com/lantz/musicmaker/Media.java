@@ -210,7 +210,7 @@ public class Media {
       final Path mp4)
       throws IOException, InterruptedException {
     final List<String> args = new ArrayList<>();
-    final StringBuilder filter = new StringBuilder(timeline.size() * 400);
+    final StringBuilder filter = new StringBuilder();
     double end = 0;
     String last = "v0";
     for (int i = 0; i < timeline.size(); i++) {
