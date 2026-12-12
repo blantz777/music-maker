@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lantz.cloudchat.CloudChatProvider;
 import com.lantz.cloudchat.CloudChatRequest;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -101,32 +102,44 @@ class ScenePlannerTest {
     assertThat(planner.plan("Dana's Day", "she loves kayaking", "", 3)).hasSize(3);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider).answer(sent.capture());
-    final String question =
-        "Title: Dana's Day\nPictures wanted: 3\n\nWhat it is about:\nshe loves kayaking"
-            + ScenePlanner.FORMAT;
-    final String conversation =
-        ((Map<?, ?>) sent.getValue().extraFields().get("metadata"))
-            .get("user_id")
-            .toString()
-            .substring("music-maker-".length());
-    assertThat(conversation).hasSize(36);
     assertThat(sent.getValue())
-        .isEqualTo(Question.of("brainiac", ScenePlanner.SYSTEM, question, 100, conversation));
-    assertThat(sent.getValue().userPrompt()).isEqualTo(ScenePlanner.SYSTEM + "\n" + question);
+        .isEqualTo(
+            Question.shaped(
+                "brainiac",
+                ScenePlanner.SYSTEM,
+                "Title: Dana's Day\nPictures wanted: 3\n\nWhat it is about:\nshe loves kayaking",
+                100,
+                ScenePlanner.PLAN_SCHEMA));
     assertThat(sent.getValue().system()).isEqualTo(ScenePlanner.SYSTEM);
     assertThat(sent.getValue().maxTokens()).isEqualTo(100);
+    assertThat(sent.getValue().extraFields())
+        .isEqualTo(
+            Map.of(
+                "output_config",
+                Map.of(
+                    "format", Map.of("type", "json_schema", "schema", ScenePlanner.PLAN_SCHEMA))));
+    assertThat(ScenePlanner.PLAN_SCHEMA.toString())
+        .contains("required=[pictures, style]")
+        .contains("required=[scene, time]")
+        .contains("type=array")
+        .contains("type=object")
+        .contains("time={type=integer}")
+        .contains("scene={type=string}");
+    assertThat(ScenePlanner.CAST_SCHEMA.toString())
+        .contains("required=[times]")
+        .contains("required=[people, when]")
+        .contains("required=[looks, name]");
   }
 
   @Test
   void whatThePicturesShouldBringOutFollowsWhatTheAudioIsAbout() {
-    when(provider.answer(any())).thenReturn("1. A lake");
+    when(provider.answer(any())).thenReturn("{\"times\":[]}", "1. A lake");
     planner.plan("T", "the words", "paper cut-outs", 1);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider, times(2)).answer(sent.capture());
-    assertThat(sent.getValue().toString())
-        .contains(
-            "What it is about:\nthe words\n\nWhat the pictures should bring out:\npaper cut-outs"
-                + ScenePlanner.FORMAT);
+    assertThat(sent.getValue().userPrompt())
+        .endsWith(
+            "What it is about:\nthe words\n\nWhat the pictures should bring out:\npaper cut-outs");
   }
 
   @Test
@@ -150,53 +163,249 @@ class ScenePlannerTest {
         .isEqualTo("A dog. And cats");
   }
 
+  private static String person(final String name, final String looks) {
+    return "{\"name\":\"" + name + "\",\"looks\":\"" + looks + "\"}";
+  }
+
+  private static String time(final String when, final String... people) {
+    return "{\"when\":\"" + when + "\",\"people\":[" + String.join(",", people) + "]}";
+  }
+
+  private static String cast(final String... times) {
+    return "{\"times\":[" + String.join(",", times) + "]}";
+  }
+
+  private static String picture(final int time, final String scene) {
+    return "{\"time\":" + time + ",\"scene\":\"" + scene + "\"}";
+  }
+
+  private static String plan(final String style, final String... pictures) {
+    return "```json\n{\"style\":\""
+        + style
+        + "\",\"pictures\":["
+        + String.join(",", pictures)
+        + "]}\n```";
+  }
+
   @Test
   void thePeopleAreListedOnceAndTheirLooksGoWithEveryPictureThatShowsThem() {
     final String woman = "the woman: in her early fifties, short blond hair";
     final String man = "the man: gray hair, a short beard";
     when(provider.answer(any()))
         .thenReturn(
-            "**People:** " + woman + " ;\n" + man + ".; ; the dog; : spotted",
-            "Style: warm film\n1. The Woman laughs in a bar.\n2. A red kayak on a lake.\n"
-                + "3. The man and the woman walk a trail\n4. Their dog on a porch");
+            cast(
+                time(
+                    " now ",
+                    person(
+                        " the woman ", "in her early 50s, short blond hair, build not specified"),
+                    person("the: man", " gray hair,, a short beard , skin tone unspecified"),
+                    person("the dog", "not given"),
+                    person("", "spotted"))),
+            plan(
+                "warm film.",
+                picture(1, "The Woman laughs in a bar."),
+                picture(1, "A red kayak on a lake."),
+                picture(1, " The man and the woman walk a trail "),
+                picture(1, ""),
+                picture(1, "Their dog on a porch"),
+                picture(1, "One too many")));
     final String end = " Style: warm film." + ScenePlanner.NO_WORDS;
     assertThat(planner.plan("T", "the words", "She is 52, blond. He has a beard", 4))
         .containsExactly(
-            "The Woman laughs in a bar. People: " + woman + "." + end,
+            "The Woman laughs in a bar. People: in her early fifties, short blond hair."
+                    .replace("People: ", "People: the woman: ")
+                + end,
             "A red kayak on a lake." + end,
-            "The man and the woman walk a trail People: " + woman + "; " + man + "." + end,
-            "Their dog on a porch People: " + woman + "; " + man + "." + end);
+            "The man and the woman walk a trail People: "
+                + woman
+                + "; "
+                + man.replace("the man", "the  man")
+                + "."
+                + end,
+            "Their dog on a porch People: "
+                + woman
+                + "; "
+                + man.replace("the man", "the  man")
+                + "."
+                + end);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider, times(2)).answer(sent.capture());
-    assertThat(sent.getAllValues().get(0).toString())
-        .contains(ScenePlanner.CAST_SYSTEM + "\nThe description:\nShe is fifty-two, blond. He has")
-        .doesNotContain(sent.getAllValues().get(1).extraFields().get("metadata").toString());
-    assertThat(sent.getAllValues().get(1).toString())
-        .contains(
-            "She is 52, blond. He has a beard\n\nThe people, by the only names to use for them:"
-                + " the woman, the man. Name each one a picture shows; never write the couple,"
-                + " the family or they."
-                + ScenePlanner.FORMAT);
+    assertThat(sent.getAllValues().get(0))
+        .isEqualTo(
+            Question.shaped(
+                "brainiac",
+                ScenePlanner.CAST_SYSTEM,
+                "The description:\nShe is fifty-two, blond. He has a beard"
+                    + ScenePlanner.WORDS
+                    + "the words",
+                100,
+                ScenePlanner.CAST_SCHEMA));
+    assertThat(sent.getAllValues().get(1).userPrompt())
+        .endsWith(
+            "She is 52, blond. He has a beard"
+                + ScenePlanner.TIMES
+                + "\nTime 1, now: the woman, the  man, the dog");
+  }
+
+  @Test
+  void peopleLookAsTheyDidAtThePicturesTime() {
+    final String then =
+        time("27 years ago", person("the woman", "in her late thirties"), person("the son", ""));
+    final String now =
+        time(
+            "now",
+            person("the woman", "in her mid sixties, graying"),
+            person("the grandson", "mid‑twenties"));
+    when(provider.answer(any()))
+        .thenReturn(
+            cast(then, now, time("never")),
+            plan(
+                "",
+                picture(1, "The woman and the son at a bar"),
+                picture(2, "The woman and the grandson on a porch"),
+                picture(0, "The woman by a lake"),
+                picture(3, "The woman by a fire"),
+                picture(2, "The son alone"),
+                picture(1, "A corn‑field")));
+    assertThat(planner.plan("T", "w".repeat(ScenePlanner.CAST_WORDS_MAX + 1), "She was 38", 9))
+        .containsExactly(
+            "The woman and the son at a bar People: the woman: in her late thirties."
+                + ScenePlanner.NO_WORDS,
+            "The woman and the young man on a porch People: the woman: in her mid sixties, graying;"
+                + " the young man: mid-twenties."
+                + ScenePlanner.NO_WORDS,
+            "The woman by a lake People: the woman: in her late thirties." + ScenePlanner.NO_WORDS,
+            "The woman by a fire People: the woman: in her mid sixties, graying."
+                + ScenePlanner.NO_WORDS,
+            "The son alone People: the woman: in her mid sixties, graying; the young man:"
+                + " mid-twenties."
+                + ScenePlanner.NO_WORDS,
+            "A corn-field" + ScenePlanner.NO_WORDS);
+    final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
+    verify(provider, times(2)).answer(sent.capture());
+    assertThat(sent.getAllValues().get(0).userPrompt())
+        .endsWith(ScenePlanner.WORDS + "w".repeat(ScenePlanner.CAST_WORDS_MAX));
+    assertThat(sent.getAllValues().get(1).userPrompt())
+        .endsWith(
+            ScenePlanner.TIMES
+                + "\nTime 1, 27 years ago: the woman, the son"
+                + "\nTime 2, now: the woman, the grandson");
+  }
+
+  @Test
+  void aLaterTimeThatGivesOnlyTheAgeKeepsTheRestOfThePersonsLooks() {
+    when(provider.answer(any()))
+        .thenReturn(
+            cast(
+                time(
+                    "then",
+                    person("the man", "about forty, brown hair, tall"),
+                    person("the aunt", "red hair"),
+                    person("the son", "")),
+                time(
+                    "now",
+                    person("the man", "about seventy"),
+                    person("the aunt", ""),
+                    person("the son", "in his forties"),
+                    person("the woman", "in her sixties, gray hair")),
+                time("later", person("the man", "ninety"), person("the woman", "ninety"))));
+    assertThat(planner.cast("x", "y"))
+        .containsExactly(
+            new ScenePlanner.Time(
+                "then",
+                List.of("the man: about forty, brown hair, tall", "the aunt: red hair", "the son")),
+            new ScenePlanner.Time(
+                "now",
+                List.of(
+                    "the man: about seventy, brown hair, tall",
+                    "the aunt",
+                    "the son: in his forties",
+                    "the woman: in her sixties, gray hair")),
+            new ScenePlanner.Time(
+                "later",
+                List.of("the man: ninety, brown hair, tall", "the woman: ninety, gray hair")));
+  }
+
+  @Test
+  void aSonOrGranddaughterOfTwentyOrMoreIsCalledByTheirAge() {
+    final List<String> people =
+        List.of(
+            "the grandson: in his mid twenties",
+            "the Daughter: about forty, red hair",
+            "the son: in his sixties",
+            "the niece: thirty",
+            "the nephew: fifty",
+            "the granddaughter: in her nineties",
+            "the boy: about twelve years old",
+            "the girl",
+            "the son in law: thirty",
+            "the man: sixty");
+    final String all =
+        "The grandson, the daughter, the Son, the niece, the nephew, the granddaughter, the boy,"
+            + " the girl, the son in law, the man and grandsons";
+    assertThat(
+            ScenePlanner.scenes(
+                "1. " + all, 1, List.of(new ScenePlanner.Time("now", people)), List.of()))
+        .containsExactly(
+            "The young man, the middle-aged woman, the older man, the young woman, the middle-aged"
+                + " man, the older woman, the boy, the girl, the older man in law, the man and"
+                + " grandsons People: the young man: in his mid twenties; the middle-aged woman:"
+                + " about forty, red hair; the older man: in his sixties; the young woman: thirty;"
+                + " the middle-aged man: fifty; the older woman: in her nineties; the boy: about"
+                + " twelve years old; the older man in law: thirty; the man: sixty."
+                + ScenePlanner.NO_WORDS);
+  }
+
+  @Test
+  void aPictureWithoutATimeTakesItFromItsPlaceInTheShow() {
+    final List<ScenePlanner.Time> times =
+        List.of(
+            new ScenePlanner.Time("then", List.of("the man: young")),
+            new ScenePlanner.Time("now", List.of("the man: old")));
+    assertThat(
+            ScenePlanner.scenes(
+                plan("", picture(0, "A man"), picture(9, "A man"), picture(-1, "A man")),
+                3,
+                times,
+                List.of()))
+        .containsExactly(
+            "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: old." + ScenePlanner.NO_WORDS);
+    assertThat(ScenePlanner.scenes("Style: x\n1. The man", 3, times, List.of()))
+        .containsExactly("The man People: the man: old. Style: x." + ScenePlanner.NO_WORDS);
+    assertThat(ScenePlanner.scenes("} not json {", 3, times, List.of())).isEmpty();
+    assertThat(ScenePlanner.scenes("{ not json }", 3, times, List.of())).isEmpty();
+    assertThat(ScenePlanner.scenes("{\"pictures\":[]}\n1. A man", 3, List.of(), List.of("x: y")))
+        .containsExactly("A man People: x: y." + ScenePlanner.NO_WORDS);
   }
 
   @Test
   void aDescriptionWithoutPeopleOrNoDescriptionAddsNoLooks() {
-    when(provider.answer(any())).thenReturn("none", "1. A man on a hill");
+    when(provider.answer(any())).thenReturn(cast(), "1. A man on a hill");
     assertThat(planner.plan("T", "the words", "paper cut-outs", 1))
         .containsExactly("A man on a hill" + ScenePlanner.NO_WORDS);
     assertThat(ScenePlanner.parse("1. A man on a hill", 1))
+        .containsExactly("A man on a hill" + ScenePlanner.NO_WORDS);
+    when(provider.answer(any()))
+        .thenReturn(cast(time("now", person("the man", "unknown"))), "1. A man on a hill");
+    assertThat(planner.plan("T", "the words", "paper cut-outs", 1))
         .containsExactly("A man on a hill" + ScenePlanner.NO_WORDS);
   }
 
   @Test
   void whenNobodyIsListedThePeopleAreAskedForAgainAndThenTheDescriptionItselfIsUsed() {
     when(provider.answer(any()))
-        .thenReturn("none", "the woman: short blond hair", "1. The woman at a bar\n2. A lake");
+        .thenReturn(
+            "none",
+            cast(time("now", person("the woman", "short blond hair"))),
+            "1. The woman at a bar\n2. A lake");
     assertThat(planner.plan("T", "the words", "She has short blond hair", 2))
         .containsExactly(
             "The woman at a bar People: the woman: short blond hair." + ScenePlanner.NO_WORDS,
             "A lake" + ScenePlanner.NO_WORDS);
-    when(provider.answer(any())).thenReturn("none", "", "1. A woman at a bar\n2. A lake");
+    when(provider.answer(any()))
+        .thenReturn(cast(), "", plan("", picture(1, "A woman at a bar"), picture(1, "A lake")));
     assertThat(planner.plan("T", "the words", "His wife Dana is 52 and blond. \n", 2))
         .containsExactly(
             "A woman at a bar People: as asked: His wife the person is fifty-two and blond."
@@ -211,10 +420,12 @@ class ScenePlannerTest {
 
   @Test
   void numbersUnderAHundredAreSpelledOut() {
-    assertThat(ScenePlanner.spelled("0, 7, 12, 19, 20, 21, 55, 90, 99; 100 and 1999 stay, a1 too"))
+    assertThat(
+            ScenePlanner.spelled(
+                "0, 7, 12, 19, 20, 21, 55, 90, 99; 100 and 1999 stay, a1 too; 20s 30's 90s 10s"))
         .isEqualTo(
             "zero, seven, twelve, nineteen, twenty, twenty-one, fifty-five, ninety, ninety-nine;"
-                + " 100 and 1999 stay, a1 too");
+                + " 100 and 1999 stay, a1 too; twenties thirties nineties 10s");
   }
 
   @Test

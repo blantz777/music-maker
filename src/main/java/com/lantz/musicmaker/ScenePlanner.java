@@ -1,11 +1,14 @@
 package com.lantz.musicmaker;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lantz.cloudchat.AnthropicMessagesChatProvider;
 import com.lantz.cloudchat.CloudChatProvider;
 import com.lantz.cloudchat.CloudHttp;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -31,52 +34,108 @@ public class ScenePlanner {
       """
       You plan the pictures of a slideshow that plays along with a song or another recording.
       An image model paints each picture from your description alone.
-      Rules:
-      - First line: "Style: " and one art style for every picture (medium, palette, mood), in
-        under 20 words.
-      - Then one line per picture, numbered "1." and up, in the order they are shown.
-      - Each description is one sentence of 15 to 30 words about what is seen: the place, the
-        light, the things in it. Follow what the words are about, from start to end.
+      Answer in JSON: "style", and "pictures" with a "time" and a "scene" each.
+      - "style": one art style for every picture (medium, palette, mood), in under 20 words.
+      - "pictures": one entry per picture wanted, in the order they are shown.
+      - "scene": one sentence of 15 to 30 words about what is seen: the place, the light, the
+        things in it. Follow what the words are about, from start to end.
       - When the request says what the pictures should bring out, let that decide their subjects,
         setting and look, and let the words decide the order.
-      - The words may name people and places. Never copy a name into a description: a named
-        person becomes "a woman", "an older man", "two friends", "a child".
-      - No numbers, ages, years or dates in a description.
+      - The words may name people and places. Never copy a name into a scene: a named person
+        becomes "a woman", "an older man", "two friends", "a child".
+      - When the request lists times and their people: "time" is the number of the time the
+        picture shows. Tell the story in order: the first pictures show the earliest time, the
+        last pictures the latest, and every time gets a fair share of the pictures. Name each
+        person in a scene by the names listed for that time ("the woman and the man", never "the
+        couple", "the family" or "they", and never another word for them such as "the teenage
+        boy" or "a grandchild") and show nobody who is not listed for that time. Do not
+        put everyone in every picture: most pictures show one or two people. Do not say how a
+        person looks, their hair or their age: that is added afterwards.
+      - Without listed times, "time" is 1.
+      - No numbers, ages, years or dates in a scene.
       - Nothing with writing on it: no cards, signs, neon, banners, labels, books or captions.
       - Describe only what a camera would see. No narrator, no "symbolizing", no feelings named.
       - Each picture is one single scene: no collage, split frame or montage.
-      Nothing else: no titles, no bullet points, no notes before or after.
-      Example of a whole answer for two pictures:
-      Style: soft watercolor, warm morning colours, gentle and nostalgic
-      1. A red kayak rests on the bank of a calm creek at sunrise, mist over the water and tall corn behind it.
-      2. Two friends laugh at a kitchen table under a hanging lamp, a slightly burnt pizza steaming between them.
       """;
-
-  /** Ends every request: the model follows the format better when it is the last thing it reads. */
-  static final String FORMAT =
-      "\n\nAnswer with the Style line, then one numbered line per picture, and nothing else."
-          + " Remember: no names of people, no numbers, nothing with writing on it.";
 
   /** What the model is told when it lists the people a description of the pictures mentions. */
   static final String CAST_SYSTEM =
       """
-      You list the people a description mentions and how each one looks.
-      Answer with one line: each person as a short name, a colon and their looks, separated by
-      semicolons.
-      - A name is a plain role: the woman, the man, the boy, the girl, the grandmother. Never a
-        personal name, and no two people with the same name.
-      - Looks: the age as a span in words (in her early fifties, about twelve years old), hair,
-        skin tone, build, and anything else the description says about how they look.
-      - Use only what the description says. Leave out places, styles and everything else.
-      - If it says nothing about how any person looks, answer with the one word: none
-      Example for "She is fifty-two with short blond hair. He's tall. A desert road trip.":
-      the woman: in her early fifties, short blond hair; the man: tall
+      You list the people a description mentions and how each one looks, for the painter of a
+      slideshow. Answer in JSON: "times", each with "when" and its "people", each a "name" and
+      "looks".
+      - "times": the times the pictures show, earliest first. One time, "now", unless the
+        description or the words of the recording say that years pass; then two: the earlier one
+        ("twenty-seven years ago") and "now".
+      - "people": everyone alive at that time. "name" is a plain role: the woman, the man, the
+        boy, the son, the grandmother. Never a personal name, no two people with the same name,
+        and a person keeps the same name in every time.
+      - "looks": the age as a span in words (in her early fifties, about twelve years old), hair,
+        skin tone, build, and anything else the description says about how they look. Only what
+        is said: leave out what is not, and never write "not specified". No digits.
+      - Work out which time the description's ages belong to, and every person's age in the other
+        time by adding or subtracting the years. Leave a person out of a time in which they were
+        not yet born.
+      - Give each person's full looks again in every time, hair included: the same hair, with
+        gray in it past sixty ("short blond hair turning gray").
+      - Use only what the description says about looks. Leave out places, styles and everything
+        else.
+      - If the description says nothing about how any person looks, "times" is empty.
       """;
 
-  /** Comes before the names the planner is to use for the people. */
-  static final String CAST =
-      "\n\nThe people, by the only names to use for them: %s. Name each one a picture shows;"
-          + " never write the couple, the family or they.";
+  /** The shape of the plan's answer, which the router holds the model to. */
+  static final Map<String, Object> PLAN_SCHEMA =
+      object(
+          Map.of(
+              "style",
+              Map.of("type", "string"),
+              "pictures",
+              array(
+                  object(
+                      Map.of(
+                          "time", Map.of("type", "integer"), "scene", Map.of("type", "string"))))));
+
+  /** The shape of the cast's answer. */
+  static final Map<String, Object> CAST_SCHEMA =
+      object(
+          Map.of(
+              "times",
+              array(
+                  object(
+                      Map.of(
+                          "when",
+                          Map.of("type", "string"),
+                          "people",
+                          array(
+                              object(
+                                  Map.of(
+                                      "name",
+                                      Map.of("type", "string"),
+                                      "looks",
+                                      Map.of("type", "string")))))))));
+
+  /** Comes before the times the pictures show and who is in each. */
+  static final String TIMES = "\n\nThe times and their people:";
+
+  /** Comes before the recording's words in the question about the cast. */
+  static final String WORDS = "\n\nThe words of the recording, only to tell whether years pass:\n";
+
+  /** The most of the recording's words that go with the question about the cast. */
+  static final int CAST_WORDS_MAX = 1500;
+
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private static final Pattern YOUNG =
+      Pattern.compile("(?i)\\b(?:((?:grand)?son|boy|nephew)|(?:grand)?daughter|girl|niece)$");
+
+  private static final Pattern ADULT =
+      Pattern.compile("(?i)(?:(twent|thirt)|(fort|fift)|sixt|sevent|eight|ninet)(?:y|ies)");
+
+  private static final Pattern UNSAID =
+      Pattern.compile("(?i)\\b(not|un)\\s*(specified|given|stated|mentioned|described|known)\\b");
+
+  /** A time the pictures show and the people in it, each as "the woman: short blond hair". */
+  record Time(String when, List<String> people) {}
 
   /** Comes before what the user wants the pictures to bring out. */
   static final String WISHES = "\n\nWhat the pictures should bring out:\n";
@@ -133,6 +192,8 @@ public class ScenePlanner {
   private static final String[] TENS = {
     "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
   };
+
+  private static final Pattern DECADE = Pattern.compile("\\b([2-9])0'?s\\b");
 
   private static final Pattern SMALL = Pattern.compile("\\b\\d{1,2}\\b");
 
@@ -198,32 +259,46 @@ public class ScenePlanner {
   public List<String> plan(
       final String title, final String about, final String wishes, final int count) {
     final String text = about.substring(0, Math.min(about.length(), ABOUT_MAX));
-    final List<String> cast = wishes.isEmpty() ? List.<String>of() : castOf(wishes);
+    final List<Time> times = wishes.isEmpty() ? List.<Time>of() : castOf(wishes, text);
     // Nobody listed although the description speaks of people: the pictures of people get the
     // description itself, so what was asked still reaches every one of them.
-    final List<String> looks =
-        cast.isEmpty() && SOMEBODY.matcher(wishes).find()
+    final List<String> asked =
+        times.isEmpty() && SOMEBODY.matcher(wishes).find()
             ? List.of(
                 "as asked: "
                     + spelled(wishes.substring(0, Math.min(wishes.length(), ASKED_MAX)))
                         .replaceAll("[\\s.]+$", ""))
-            : cast;
-    final String prompt =
-        "Title: "
-            + title
-            + "\nPictures wanted: "
-            + count
-            + "\n\nWhat it is about:\n"
-            + text
-            + (wishes.isEmpty() ? "" : WISHES + wishes)
-            + (cast.isEmpty() ? "" : String.format(CAST, String.join(", ", roles(cast))))
-            + FORMAT;
+            : List.<String>of();
+    final StringBuilder prompt =
+        new StringBuilder("Title: ")
+            .append(title)
+            .append("\nPictures wanted: ")
+            .append(count)
+            .append("\n\nWhat it is about:\n")
+            .append(text)
+            .append(wishes.isEmpty() ? "" : WISHES + wishes);
+    if (!times.isEmpty()) prompt.append(TIMES);
+    for (int i = 0; i < times.size(); i++) {
+      prompt
+          .append("\nTime ")
+          .append(i + 1)
+          .append(", ")
+          .append(times.get(i).when())
+          .append(": ")
+          .append(String.join(", ", roles(times.get(i).people())));
+    }
     final List<String> scenes =
-        parse(
+        scenes(
             provider.answer(
-                Question.of(props.lyricsModel(), SYSTEM, prompt, props.lyricsMaxTokens())),
+                Question.shaped(
+                    props.lyricsModel(),
+                    SYSTEM,
+                    prompt.toString(),
+                    props.lyricsMaxTokens(),
+                    PLAN_SCHEMA)),
             count,
-            looks);
+            times,
+            asked);
     if (scenes.isEmpty()) throw new IllegalStateException("scenes: the model described none");
     final Set<String> names = new HashSet<>(names(text));
     names.addAll(names(wishes));
@@ -233,38 +308,135 @@ public class ScenePlanner {
   /**
    * The cast, asked for a second time when the first answer lists nobody though people are named.
    */
-  private List<String> castOf(final String wishes) {
-    final List<String> cast = cast(wishes);
-    return cast.isEmpty() && SOMEBODY.matcher(wishes).find() ? cast(wishes) : cast;
+  private List<Time> castOf(final String wishes, final String words) {
+    final List<Time> cast = cast(wishes, words);
+    return cast.isEmpty() && SOMEBODY.matcher(wishes).find() ? cast(wishes, words) : cast;
   }
 
   /**
-   * The people a description mentions, each as "the woman: in her early fifties, short blond hair".
-   * The planner describes a person once at most and the image model sees one picture's description
-   * at a time, so this is what keeps them alike from picture to picture.
+   * The people a description mentions and how they look, at each time the pictures show. The
+   * planner describes a person once at most and the image model sees one picture's description at a
+   * time, so this is what keeps them alike from picture to picture, and lets them age when the
+   * years pass.
    *
    * @param wishes what the user wants the pictures to bring out
-   * @return one entry per person; empty when it describes nobody's looks
+   * @param words what the audio is about, to tell whether years pass
+   * @return the times, earliest first; empty when nobody's looks are described
    */
-  List<String> cast(final String wishes) {
+  List<Time> cast(final String wishes, final String words) {
     final String answer =
         provider.answer(
-            Question.of(
+            Question.shaped(
                 props.lyricsModel(),
                 CAST_SYSTEM,
-                "The description:\n" + spelled(wishes),
-                props.lyricsMaxTokens()));
+                "The description:\n"
+                    + spelled(wishes)
+                    + WORDS
+                    + words.substring(0, Math.min(words.length(), CAST_WORDS_MAX)),
+                props.lyricsMaxTokens(),
+                CAST_SCHEMA));
     LOG.info("cast for \"{}\": {}", wishes, answer);
-    final List<String> cast = new ArrayList<>();
-    for (final String raw : answer.replaceAll("[*#`\"“”_\\n]", " ").split(";")) {
-      final String[] entry =
-          raw.strip().replaceAll("(?i)^people\\s*:\\s*|\\.$", "").split("\\s*:\\s*", 2);
-      // "none", or anything else that isn't a name with looks, is nobody.
-      if (entry.length == 2 && !entry[0].isEmpty() && !entry[1].isEmpty()) {
-        cast.add(entry[0] + ": " + entry[1]);
+    final List<Time> times = new ArrayList<>();
+    // What was last said of each person beside the age, for a later time that gives the age only.
+    final Map<String, String> kept = new HashMap<>();
+    boolean described = false;
+    for (final JsonNode time : read(answer).path("times")) {
+      final List<String> people = new ArrayList<>();
+      for (final JsonNode person : time.path("people")) {
+        final String name = person.path("name").asText("").replace(':', ' ').strip();
+        final String told = said(person.path("looks").asText(""));
+        final int comma = told.indexOf(", ");
+        final String looks =
+            comma < 0 && !told.isEmpty() && kept.containsKey(name)
+                ? told + ", " + kept.get(name)
+                : told;
+        if (comma >= 0) kept.put(name, told.substring(comma + 2));
+        if (!name.isEmpty()) people.add(looks.isEmpty() ? name : name + ": " + looks);
+        described |= !name.isEmpty() && !looks.isEmpty();
+      }
+      if (!people.isEmpty()) times.add(new Time(time.path("when").asText("").strip(), people));
+    }
+    return described ? times : List.of();
+  }
+
+  /**
+   * A picture's description with how its people look, ready for the image model. A son or a
+   * granddaughter of twenty or more is called by their age instead ("the young man"): the image
+   * model paints "the grandson" as a child whatever age follows.
+   */
+  private static String painted(final String scene, final List<String> cast) {
+    String text = scene + looks(scene, cast);
+    for (final String entry : cast) {
+      final String[] parts = entry.split(":", 2);
+      final Matcher young = YOUNG.matcher(parts[0]);
+      final Matcher adult = ADULT.matcher(parts.length < 2 ? "" : parts[1]);
+      if (young.find() && adult.find()) {
+        final String age =
+            adult.group(1) != null ? "young " : adult.group(2) != null ? "middle-aged " : "older ";
+        text =
+            text.replaceAll(
+                "(?i)\\b" + Pattern.quote(young.group()) + "\\b",
+                age + (young.group(1) == null ? "woman" : "man"));
       }
     }
-    return cast;
+    return text;
+  }
+
+  /** A person's looks without the parts that only say something wasn't said, numbers in words. */
+  private static String said(final String looks) {
+    final List<String> parts = new ArrayList<>();
+    for (final String part : spelled(looks).replace('\u2011', '-').split(",")) {
+      if (!part.isBlank() && !UNSAID.matcher(part).find()) parts.add(part.strip());
+    }
+    return String.join(", ", parts);
+  }
+
+  /** The JSON in an answer; an empty object when there is none. */
+  private static JsonNode read(final String answer) {
+    final int from = answer.indexOf('{');
+    final int to = answer.lastIndexOf('}');
+    try {
+      return from < 0 || to < from
+          ? JSON.createObjectNode()
+          : JSON.readTree(answer.substring(from, to + 1));
+    } catch (final JsonProcessingException e) {
+      return JSON.createObjectNode();
+    }
+  }
+
+  /**
+   * The pictures in the planner's answer, each with its style and how its people look at its time.
+   * An answer that isn't the JSON asked for is read as the numbered list models write unasked, with
+   * the people as they are at the last time.
+   */
+  static List<String> scenes(
+      final String answer, final int count, final List<Time> times, final List<String> asked) {
+    final JsonNode root = read(answer);
+    final JsonNode pictures = root.path("pictures");
+    if (pictures.isEmpty()) {
+      return parse(answer, count, times.isEmpty() ? asked : times.getLast().people());
+    }
+    final String style = root.path("style").asText("").strip().replaceAll("\\.+$", "");
+    final String suffix = (style.isEmpty() ? "" : " Style: " + style + ".") + NO_WORDS;
+    final List<String> found = new ArrayList<>();
+    for (int i = 0; i < pictures.size() && found.size() < count; i++) {
+      final String shown =
+          cut(pictures.get(i).path("scene").asText("").replace('\u2011', '-').strip());
+      if (shown.isEmpty()) continue;
+      final int time = pictures.get(i).path("time").asInt(0);
+      // A time the answer doesn't give is taken from where the picture stands in the show.
+      final List<String> people =
+          times.isEmpty()
+              ? asked
+              : times
+                  .get(
+                      time >= 1 && time <= times.size()
+                          ? time - 1
+                          : i * times.size() / pictures.size())
+                  .people();
+      found.add(painted(shown, people) + suffix);
+    }
+    return found;
   }
 
   /** The names of a cast's entries: "the woman", "the man". */
@@ -272,10 +444,17 @@ public class ScenePlanner {
     return cast.stream().map(entry -> entry.split(":")[0]).toList();
   }
 
-  /** Numbers under a hundred as words, so an age can be kept where digits can't. */
+  /**
+   * Numbers under a hundred and decades ("30s") as words, so an age is kept where digits can't be.
+   */
   static String spelled(final String text) {
+    // "her 30s" first: thirties.
+    final String decades =
+        DECADE
+            .matcher(text)
+            .replaceAll(m -> TENS[Integer.parseInt(m.group(1))].replaceAll("y$", "ies"));
     return SMALL
-        .matcher(text)
+        .matcher(decades)
         .replaceAll(
             m -> {
               final int n = Integer.parseInt(m.group());
@@ -290,6 +469,7 @@ public class ScenePlanner {
   private static String looks(final String scene, final List<String> cast) {
     final List<String> shown =
         cast.stream()
+            .filter(entry -> entry.contains(":"))
             .filter(
                 entry -> {
                   final String[] who = entry.split(":")[0].split("\\s+");
@@ -299,9 +479,10 @@ public class ScenePlanner {
                 })
             .toList();
     if (!shown.isEmpty()) return " People: " + String.join("; ", shown) + ".";
-    return cast.isEmpty() || !SOMEBODY.matcher(scene).find()
+    final List<String> all = cast.stream().filter(entry -> entry.contains(":")).toList();
+    return all.isEmpty() || !SOMEBODY.matcher(scene).find()
         ? ""
-        : " People: " + String.join("; ", cast) + ".";
+        : " People: " + String.join("; ", all) + ".";
   }
 
   /**
@@ -380,7 +561,7 @@ public class ScenePlanner {
       final String text = detail.isEmpty() ? headings.get(i) : detail;
       if (!text.isEmpty()) {
         final String shown = cut(text);
-        found.add(shown + looks(shown, cast) + suffix);
+        found.add(painted(shown, cast) + suffix);
       }
     }
     return found;
@@ -390,5 +571,16 @@ public class ScenePlanner {
   private static String cut(final String text) {
     final String[] all = text.split("\\s+");
     return String.join(" ", java.util.Arrays.copyOf(all, Math.min(all.length, WORDS_MAX)));
+  }
+
+  /** A JSON schema for an object whose properties are all required. */
+  private static Map<String, Object> object(final Map<String, Object> properties) {
+    return Map.of(
+        "type", "object", "properties", properties, "required", new TreeSet<>(properties.keySet()));
+  }
+
+  /** A JSON schema for a list. */
+  private static Map<String, Object> array(final Map<String, Object> items) {
+    return Map.of("type", "array", "items", items);
   }
 }

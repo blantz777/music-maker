@@ -30,7 +30,9 @@ recording's words are heard by the cluster's Whisper server (`music-maker.whispe
 `Transcriber`) and the pictures follow them, as they follow a kept song's lyrics; a description is
 optional and says what the pictures should bring out (a setting, a look, a subject), for a kept
 song too. Where it says how people look ("she is 52 with short blond hair"), those looks are listed
-once and added to every picture that shows them, so the people stay alike; each slideshow's folder
+once and added to every picture that shows them, so the people stay alike. When the description
+or the words say that years pass ("now, 27 years later"), the people are listed for the earlier
+time and for now, each picture belongs to one of the two, and its people look their age then; each slideshow's folder
 keeps `scenes.txt`, what every picture was painted from. A recording
 with fewer than eight words is painted from the description alone, or from its title. The page plays it,
 and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). The newest
@@ -70,7 +72,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
 | `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
-| `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture. Reads the answer leniently (the model sometimes writes a brief per picture). |
+| `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture, and first who the people are and how they look at each time shown. Both answers are JSON of a set shape (`output_config.format`), which the router answers on its structured-output path: the system message is used, and the chat route's memory, knowledge base and web tools are not. A numbered list is still read if JSON doesn't come. |
 | `Question` | One question to `brainiac`: the router's chat route leaves out a client's system message and shares one conversation per caller per hour, so the rules go at the top of the question and each question is a conversation of its own (`metadata.user_id`). Used for lyrics, scene plans and the cast list. |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
 | `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |

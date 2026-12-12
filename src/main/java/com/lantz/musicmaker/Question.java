@@ -43,4 +43,28 @@ final class Question {
         // The router reads an Anthropic request's session from metadata.user_id.
         .withExtra("metadata", Map.of("user_id", "music-maker-" + conversation));
   }
+
+  /**
+   * A question whose answer is JSON of a given shape. The router answers these on its
+   * structured-output path: one call to the model with the rules as its system message, held to the
+   * shape, without the chat route's memory, knowledge base or web tools.
+   *
+   * @param model the model or router route
+   * @param rules what the model is told about the job
+   * @param question this question
+   * @param maxTokens the longest answer
+   * @param schema the JSON schema of the answer
+   * @return the request
+   */
+  static CloudChatRequest shaped(
+      final String model,
+      final String rules,
+      final String question,
+      final int maxTokens,
+      final Map<String, Object> schema) {
+    return CloudChatRequest.of(model, rules, List.of(), question)
+        .withMaxTokens(maxTokens)
+        .withExtra(
+            "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
+  }
 }
