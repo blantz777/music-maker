@@ -308,7 +308,12 @@ class ScenePlannerTest {
                     person("the aunt", ""),
                     person("the son", "in his forties"),
                     person("the woman", "in her sixties, gray hair")),
-                time("later", person("the man", "ninety"), person("the woman", "ninety"))));
+                time(
+                    "later",
+                    person("the man", "ninety"),
+                    person("the woman", "ninety, white hair"),
+                    person("the son", ""),
+                    person("", "tall, thin"))));
     assertThat(planner.cast("x", "y"))
         .containsExactly(
             new ScenePlanner.Time(
@@ -323,7 +328,13 @@ class ScenePlannerTest {
                     "the woman: in her sixties, gray hair")),
             new ScenePlanner.Time(
                 "later",
-                List.of("the man: ninety, brown hair, tall", "the woman: ninety, gray hair")));
+                List.of(
+                    "the man: ninety, brown hair, tall",
+                    "the woman: ninety, white hair",
+                    "the son")));
+    when(provider.answer(any()))
+        .thenReturn(cast(time("now", person("the man", ""), person("", "tall, thin"))));
+    assertThat(planner.cast("x", "y")).isEmpty();
   }
 
   @Test
@@ -364,12 +375,32 @@ class ScenePlannerTest {
             new ScenePlanner.Time("now", List.of("the man: old")));
     assertThat(
             ScenePlanner.scenes(
-                plan("", picture(0, "A man"), picture(9, "A man"), picture(-1, "A man")),
-                3,
+                plan(
+                    "",
+                    picture(0, "A man"),
+                    picture(9, "A man"),
+                    picture(-1, "A man"),
+                    picture(1, "A man"),
+                    picture(2, "A man"),
+                    picture(1, "A man")),
+                6,
                 times,
                 List.of()))
         .containsExactly(
             "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: young." + ScenePlanner.NO_WORDS,
+            "A man People: the man: old." + ScenePlanner.NO_WORDS,
+            "A man People: the man: young." + ScenePlanner.NO_WORDS);
+    assertThat(
+            ScenePlanner.scenes(
+                plan("", picture(2, "A man"), picture(0, "A man"), picture(0, "A man")),
+                3,
+                times,
+                List.of()))
+        .containsExactly(
+            "A man People: the man: old." + ScenePlanner.NO_WORDS,
             "A man People: the man: young." + ScenePlanner.NO_WORDS,
             "A man People: the man: old." + ScenePlanner.NO_WORDS);
     assertThat(ScenePlanner.scenes("Style: x\n1. The man", 3, times, List.of()))

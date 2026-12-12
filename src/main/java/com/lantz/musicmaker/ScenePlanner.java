@@ -263,7 +263,7 @@ public class ScenePlanner {
     // Nobody listed although the description speaks of people: the pictures of people get the
     // description itself, so what was asked still reaches every one of them.
     final List<String> asked =
-        times.isEmpty() && SOMEBODY.matcher(wishes).find()
+        SOMEBODY.matcher(wishes).find()
             ? List.of(
                 "as asked: "
                     + spelled(wishes.substring(0, Math.min(wishes.length(), ASKED_MAX)))
@@ -345,14 +345,13 @@ public class ScenePlanner {
       for (final JsonNode person : time.path("people")) {
         final String name = person.path("name").asText("").replace(':', ' ').strip();
         final String told = said(person.path("looks").asText(""));
-        final int comma = told.indexOf(", ");
+        if (name.isEmpty()) continue;
+        final boolean more = told.contains(", ");
+        if (more) kept.put(name, told.substring(told.indexOf(", ") + 2));
         final String looks =
-            comma < 0 && !told.isEmpty() && kept.containsKey(name)
-                ? told + ", " + kept.get(name)
-                : told;
-        if (comma >= 0) kept.put(name, told.substring(comma + 2));
-        if (!name.isEmpty()) people.add(looks.isEmpty() ? name : name + ": " + looks);
-        described |= !name.isEmpty() && !looks.isEmpty();
+            more || told.isEmpty() || !kept.containsKey(name) ? told : told + ", " + kept.get(name);
+        people.add(looks.isEmpty() ? name : name + ": " + looks);
+        described |= !looks.isEmpty();
       }
       if (!people.isEmpty()) times.add(new Time(time.path("when").asText("").strip(), people));
     }
@@ -394,11 +393,9 @@ public class ScenePlanner {
   /** The JSON in an answer; an empty object when there is none. */
   private static JsonNode read(final String answer) {
     final int from = answer.indexOf('{');
-    final int to = answer.lastIndexOf('}');
     try {
-      return from < 0 || to < from
-          ? JSON.createObjectNode()
-          : JSON.readTree(answer.substring(from, to + 1));
+      // What follows the JSON, a closing code fence for one, is not read.
+      return from < 0 ? JSON.createObjectNode() : JSON.readTree(answer.substring(from));
     } catch (final JsonProcessingException e) {
       return JSON.createObjectNode();
     }
@@ -550,7 +547,7 @@ public class ScenePlanner {
         open = heading;
       } else if (open) {
         final String detail = LABEL.matcher(line).replaceFirst("").strip();
-        if (!detail.isEmpty()) scenes.getLast().append(' ').append(detail);
+        scenes.getLast().append(' ').append(detail);
       }
     }
     final String suffix = (style.isEmpty() ? "" : " Style: " + style + ".") + NO_WORDS;
