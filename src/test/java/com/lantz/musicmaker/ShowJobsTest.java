@@ -147,7 +147,7 @@ class ShowJobsTest {
     assertThat(Files.readAllBytes(folder.resolve("slide-0.jpg"))).containsExactly(7);
     assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).asString().isEqualTo("one");
     assertThat(Files.readAllBytes(folder.resolve("slide-2.jpg"))).asString().isEqualTo("two");
-    assertThat(folder.resolve("scenes.txt")).hasContent("one\ntwo");
+    assertThat(folder.resolve("scenes.txt")).hasContent("Asked: \none\ntwo");
     verify(art).paint(ArtClient.Kind.SLIDE, "one");
     verify(art).paint(ArtClient.Kind.SLIDE, "two");
     verify(media).writeJpeg(folder.resolve("painting.png"), folder.resolve("slide-1.jpg"), 1920);

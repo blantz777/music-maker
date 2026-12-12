@@ -6,12 +6,15 @@ import com.lantz.cloudchat.CloudChatProvider;
 import com.lantz.cloudchat.CloudHttp;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -91,6 +94,11 @@ public class ScenePlanner {
   static final int HEADING_WORDS = 6;
 
   private static final Pattern STYLE = Pattern.compile("(?i)^\\W*style\\W*:\\s*(.+?)\\s*$");
+
+  private static final Logger LOG = LoggerFactory.getLogger(ScenePlanner.class);
+
+  /** The most of a description that is added to a picture when nobody could be listed. */
+  private static final int ASKED_MAX = 400;
 
   /** A word that says a picture shows somebody. */
   private static final Pattern SOMEBODY =
@@ -190,7 +198,16 @@ public class ScenePlanner {
   public List<String> plan(
       final String title, final String about, final String wishes, final int count) {
     final String text = about.substring(0, Math.min(about.length(), ABOUT_MAX));
-    final List<String> cast = wishes.isEmpty() ? List.<String>of() : cast(wishes);
+    final List<String> cast = wishes.isEmpty() ? List.<String>of() : castOf(wishes);
+    // Nobody listed although the description speaks of people: the pictures of people get the
+    // description itself, so what was asked still reaches every one of them.
+    final List<String> looks =
+        cast.isEmpty() && SOMEBODY.matcher(wishes).find()
+            ? List.of(
+                "as asked: "
+                    + spelled(wishes.substring(0, Math.min(wishes.length(), ASKED_MAX)))
+                        .replaceAll("[\\s.]+$", ""))
+            : cast;
     final String prompt =
         "Title: "
             + title
@@ -206,10 +223,19 @@ public class ScenePlanner {
             provider.answer(
                 Question.of(props.lyricsModel(), SYSTEM, prompt, props.lyricsMaxTokens())),
             count,
-            cast);
+            looks);
     if (scenes.isEmpty()) throw new IllegalStateException("scenes: the model described none");
-    final Set<String> names = names(text);
+    final Set<String> names = new HashSet<>(names(text));
+    names.addAll(names(wishes));
     return scenes.stream().map(scene -> scrub(scene, names)).toList();
+  }
+
+  /**
+   * The cast, asked for a second time when the first answer lists nobody though people are named.
+   */
+  private List<String> castOf(final String wishes) {
+    final List<String> cast = cast(wishes);
+    return cast.isEmpty() && SOMEBODY.matcher(wishes).find() ? cast(wishes) : cast;
   }
 
   /**
@@ -228,6 +254,7 @@ public class ScenePlanner {
                 CAST_SYSTEM,
                 "The description:\n" + spelled(wishes),
                 props.lyricsMaxTokens()));
+    LOG.info("cast for \"{}\": {}", wishes, answer);
     final List<String> cast = new ArrayList<>();
     for (final String raw : answer.replaceAll("[*#`\"“”_\\n]", " ").split(";")) {
       final String[] entry =

@@ -189,6 +189,27 @@ class ScenePlannerTest {
   }
 
   @Test
+  void whenNobodyIsListedThePeopleAreAskedForAgainAndThenTheDescriptionItselfIsUsed() {
+    when(provider.answer(any()))
+        .thenReturn("none", "the woman: short blond hair", "1. The woman at a bar\n2. A lake");
+    assertThat(planner.plan("T", "the words", "She has short blond hair", 2))
+        .containsExactly(
+            "The woman at a bar People: the woman: short blond hair." + ScenePlanner.NO_WORDS,
+            "A lake" + ScenePlanner.NO_WORDS);
+    when(provider.answer(any())).thenReturn("none", "", "1. A woman at a bar\n2. A lake");
+    assertThat(planner.plan("T", "the words", "His wife Dana is 52 and blond. \n", 2))
+        .containsExactly(
+            "A woman at a bar People: as asked: His wife the person is fifty-two and blond."
+                + ScenePlanner.NO_WORDS,
+            "A lake" + ScenePlanner.NO_WORDS);
+    final String asked = "A woman, blond. " + "x".repeat(400);
+    when(provider.answer(any())).thenReturn("none", "none", "1. A man");
+    assertThat(planner.plan("T", "the words", asked, 1))
+        .containsExactly(
+            "A man People: as asked: " + asked.substring(0, 400) + "." + ScenePlanner.NO_WORDS);
+  }
+
+  @Test
   void numbersUnderAHundredAreSpelledOut() {
     assertThat(ScenePlanner.spelled("0, 7, 12, 19, 20, 21, 55, 90, 99; 100 and 1999 stay, a1 too"))
         .isEqualTo(

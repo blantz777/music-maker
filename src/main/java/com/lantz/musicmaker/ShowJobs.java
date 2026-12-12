@@ -331,7 +331,9 @@ public class ShowJobs {
     final List<String> scenes =
         planner.plan(title, text, wishes, pictures(seconds, props.maxSlides()));
     // Kept beside the pictures: what each was painted from, for when one comes out wrong.
-    Files.write(folder.resolve("scenes.txt"), String.join("\n", scenes).getBytes(UTF_8));
+    Files.write(
+        folder.resolve("scenes.txt"),
+        ("Asked: " + wishes + "\n" + String.join("\n", scenes)).getBytes(UTF_8));
     int made = 0;
     final Optional<Path> cover = song.flatMap(s -> songs.cover(s.id()));
     if (cover.isPresent()) {
