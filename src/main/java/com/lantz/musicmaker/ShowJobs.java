@@ -1,5 +1,7 @@
 package com.lantz.musicmaker;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -91,8 +93,8 @@ public class ShowJobs {
    * @param title its title; empty takes the song's, or "Slideshow"
    * @param songId the Music Maker song it plays, or empty
    * @param audio an uploaded recording, when there is no song
-   * @param about what the pictures should bring out (painted pictures of uploaded audio), beside
-   *     the recording's own words, which are heard and followed; optional
+   * @param about what the painted pictures should bring out (of a song or uploaded audio), beside
+   *     the lyrics or the recording's own words, which are followed; optional
    * @param photos the user's photos, in order; none has the pictures painted
    */
   public record Request(
@@ -312,10 +314,11 @@ public class ShowJobs {
       final String about,
       final double seconds)
       throws IOException, InterruptedException {
-    // A recording is planned from its own words, with what the user asked for as wishes; one
-    // without words is planned from what the user asked for alone, or from its title.
+    // A song is planned from its lyrics and a recording from its own words, with what the user
+    // asked for as wishes; a recording without words is planned from what the user asked for
+    // alone, or from its title.
     String text = song.map(Song::lyrics).orElse("");
-    String wishes = "";
+    String wishes = song.isPresent() ? about : "";
     if (song.isEmpty()) {
       jobs.put(id, new Job(id, Stage.WORDS, title, 0, 0, null, null));
       text = heard(id, folder.resolve("audio.mp3"));
@@ -327,6 +330,8 @@ public class ShowJobs {
     }
     final List<String> scenes =
         planner.plan(title, text, wishes, pictures(seconds, props.maxSlides()));
+    // Kept beside the pictures: what each was painted from, for when one comes out wrong.
+    Files.write(folder.resolve("scenes.txt"), String.join("\n", scenes).getBytes(UTF_8));
     int made = 0;
     final Optional<Path> cover = song.flatMap(s -> songs.cover(s.id()));
     if (cover.isPresent()) {

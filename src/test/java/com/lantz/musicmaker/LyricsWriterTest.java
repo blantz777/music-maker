@@ -93,7 +93,8 @@ class LyricsWriterTest {
     assertThat(sent.model()).isEqualTo("brainiac");
     assertThat(sent.system()).isEqualTo(LyricsWriter.SYSTEM);
     assertThat(sent.maxTokens()).isEqualTo(100);
-    assertThat(sent.userPrompt()).startsWith("Song for: Dana");
+    assertThat(sent.userPrompt()).startsWith(LyricsWriter.SYSTEM + "\nSong for: Dana");
+    assertThat(sent.extraFields().get("metadata").toString()).startsWith("{user_id=music-maker-");
   }
 
   @Test

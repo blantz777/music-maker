@@ -60,8 +60,8 @@ public class ShowController {
    * @param title its title (optional)
    * @param songId the Music Maker song it plays, or
    * @param audio an uploaded recording
-   * @param about what painted pictures should bring out (uploaded audio without photos; optional:
-   *     the recording's own words are heard and followed either way)
+   * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
+   *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
    * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing
    * @throws IOException if an upload can't be kept

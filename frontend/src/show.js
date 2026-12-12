@@ -110,10 +110,10 @@ function renderForm() {
   el('show-mode-photos').classList.toggle('selected', mode === 'photos')
   el('show-mode-paint').classList.toggle('selected', mode === 'paint')
   el('show-photos-field').classList.toggle('hidden', mode !== 'photos')
-  el('show-about-field').classList.toggle('hidden', mode !== 'paint' || Boolean(source))
+  el('show-about-field').classList.toggle('hidden', mode !== 'paint')
   el('show-note').textContent = mode === 'photos'
     ? 'The photos fill the whole recording, each fading into the next.'
-    : `Pictures are painted ${source ? 'from the lyrics' : FROM}, one for ` +
+    : `Pictures are painted ${source ? 'from the lyrics, and from what you ask for' : FROM}, one for ` +
       'about every 20 seconds: up to twelve, a little under a minute each.'
   el('btn-show-make').disabled = !ready()
 }

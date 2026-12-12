@@ -102,10 +102,9 @@ public class LyricsWriter {
    * @throws RuntimeException if the model can't be reached or answers with no lyrics
    */
   public Lyrics write(final SongRequest song) {
-    final CloudChatRequest request =
-        CloudChatRequest.of(props.lyricsModel(), SYSTEM, List.of(), prompt(song))
-            .withMaxTokens(props.lyricsMaxTokens());
     for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+      final CloudChatRequest request =
+          Question.of(props.lyricsModel(), SYSTEM, prompt(song), props.lyricsMaxTokens());
       final Lyrics lyrics = parse(provider.answer(request), song);
       if (!lyrics.text().isEmpty()) return lyrics;
       log.warn("LyricsWriter: attempt {} had no sections", attempt);

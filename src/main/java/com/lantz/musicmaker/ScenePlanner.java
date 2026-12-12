@@ -3,7 +3,6 @@ package com.lantz.musicmaker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lantz.cloudchat.AnthropicMessagesChatProvider;
 import com.lantz.cloudchat.CloudChatProvider;
-import com.lantz.cloudchat.CloudChatRequest;
 import com.lantz.cloudchat.CloudHttp;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -55,6 +54,27 @@ public class ScenePlanner {
       "\n\nAnswer with the Style line, then one numbered line per picture, and nothing else."
           + " Remember: no names of people, no numbers, nothing with writing on it.";
 
+  /** What the model is told when it lists the people a description of the pictures mentions. */
+  static final String CAST_SYSTEM =
+      """
+      You list the people a description mentions and how each one looks.
+      Answer with one line: each person as a short name, a colon and their looks, separated by
+      semicolons.
+      - A name is a plain role: the woman, the man, the boy, the girl, the grandmother. Never a
+        personal name, and no two people with the same name.
+      - Looks: the age as a span in words (in her early fifties, about twelve years old), hair,
+        skin tone, build, and anything else the description says about how they look.
+      - Use only what the description says. Leave out places, styles and everything else.
+      - If it says nothing about how any person looks, answer with the one word: none
+      Example for "She is fifty-two with short blond hair. He's tall. A desert road trip.":
+      the woman: in her early fifties, short blond hair; the man: tall
+      """;
+
+  /** Comes before the names the planner is to use for the people. */
+  static final String CAST =
+      "\n\nThe people, by the only names to use for them: %s. Name each one a picture shows;"
+          + " never write the couple, the family or they.";
+
   /** Comes before what the user wants the pictures to bring out. */
   static final String WISHES = "\n\nWhat the pictures should bring out:\n";
 
@@ -71,6 +91,43 @@ public class ScenePlanner {
   static final int HEADING_WORDS = 6;
 
   private static final Pattern STYLE = Pattern.compile("(?i)^\\W*style\\W*:\\s*(.+?)\\s*$");
+
+  /** A word that says a picture shows somebody. */
+  private static final Pattern SOMEBODY =
+      Pattern.compile(
+          "(?i)\\b(wom[ae]n|m[ae]n|couple|people|person|child|children|kids?|boys?|girls?|baby"
+              + "|babies|son|daughter|mother|father|parents?|husband|wife|family|friends?"
+              + "|brother|sister|grand\\w+|she|he|her|his|him|they|their|them)\\b");
+
+  private static final String[] ONES = {
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen"
+  };
+
+  private static final String[] TENS = {
+    "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+  };
+
+  private static final Pattern SMALL = Pattern.compile("\\b\\d{1,2}\\b");
+
   private static final Pattern SCENE =
       Pattern.compile(
           "(?i)^\\W*(?:(?:picture|scene|image|slide)\\s*)?\\d+\\s*(?:[.):–—-]\\s*(.*))?$");
@@ -133,6 +190,7 @@ public class ScenePlanner {
   public List<String> plan(
       final String title, final String about, final String wishes, final int count) {
     final String text = about.substring(0, Math.min(about.length(), ABOUT_MAX));
+    final List<String> cast = wishes.isEmpty() ? List.<String>of() : cast(wishes);
     final String prompt =
         "Title: "
             + title
@@ -141,16 +199,82 @@ public class ScenePlanner {
             + "\n\nWhat it is about:\n"
             + text
             + (wishes.isEmpty() ? "" : WISHES + wishes)
+            + (cast.isEmpty() ? "" : String.format(CAST, String.join(", ", roles(cast))))
             + FORMAT;
     final List<String> scenes =
         parse(
             provider.answer(
-                CloudChatRequest.of(props.lyricsModel(), SYSTEM, List.of(), prompt)
-                    .withMaxTokens(props.lyricsMaxTokens())),
-            count);
+                Question.of(props.lyricsModel(), SYSTEM, prompt, props.lyricsMaxTokens())),
+            count,
+            cast);
     if (scenes.isEmpty()) throw new IllegalStateException("scenes: the model described none");
     final Set<String> names = names(text);
     return scenes.stream().map(scene -> scrub(scene, names)).toList();
+  }
+
+  /**
+   * The people a description mentions, each as "the woman: in her early fifties, short blond hair".
+   * The planner describes a person once at most and the image model sees one picture's description
+   * at a time, so this is what keeps them alike from picture to picture.
+   *
+   * @param wishes what the user wants the pictures to bring out
+   * @return one entry per person; empty when it describes nobody's looks
+   */
+  List<String> cast(final String wishes) {
+    final String answer =
+        provider.answer(
+            Question.of(
+                props.lyricsModel(),
+                CAST_SYSTEM,
+                "The description:\n" + spelled(wishes),
+                props.lyricsMaxTokens()));
+    final List<String> cast = new ArrayList<>();
+    for (final String raw : answer.replaceAll("[*#`\"“”_\\n]", " ").split(";")) {
+      final String[] entry =
+          raw.strip().replaceAll("(?i)^people\\s*:\\s*|\\.$", "").split("\\s*:\\s*", 2);
+      // "none", or anything else that isn't a name with looks, is nobody.
+      if (entry.length == 2 && !entry[0].isEmpty() && !entry[1].isEmpty()) {
+        cast.add(entry[0] + ": " + entry[1]);
+      }
+    }
+    return cast;
+  }
+
+  /** The names of a cast's entries: "the woman", "the man". */
+  private static List<String> roles(final List<String> cast) {
+    return cast.stream().map(entry -> entry.split(":")[0]).toList();
+  }
+
+  /** Numbers under a hundred as words, so an age can be kept where digits can't. */
+  static String spelled(final String text) {
+    return SMALL
+        .matcher(text)
+        .replaceAll(
+            m -> {
+              final int n = Integer.parseInt(m.group());
+              return n < 20 ? ONES[n] : TENS[n / 10] + (n % 10 == 0 ? "" : "-" + ONES[n % 10]);
+            });
+  }
+
+  /**
+   * How the people in a picture look: the cast's entries whose person the description names, or all
+   * of them when it shows somebody without naming one.
+   */
+  private static String looks(final String scene, final List<String> cast) {
+    final List<String> shown =
+        cast.stream()
+            .filter(
+                entry -> {
+                  final String[] who = entry.split(":")[0].split("\\s+");
+                  return Pattern.compile("(?i)\\b" + Pattern.quote(who[who.length - 1]) + "\\b")
+                      .matcher(scene)
+                      .find();
+                })
+            .toList();
+    if (!shown.isEmpty()) return " People: " + String.join("; ", shown) + ".";
+    return cast.isEmpty() || !SOMEBODY.matcher(scene).find()
+        ? ""
+        : " People: " + String.join("; ", cast) + ".";
   }
 
   /**
@@ -190,6 +314,11 @@ public class ScenePlanner {
    * read too: the lines under the heading become the description.
    */
   static List<String> parse(final String answer, final int count) {
+    return parse(answer, count, List.of());
+  }
+
+  /** As {@link #parse(String, int)}, with how the people look added to the pictures of them. */
+  static List<String> parse(final String answer, final int count, final List<String> cast) {
     String style = "";
     final List<StringBuilder> scenes = new ArrayList<>();
     final List<String> headings = new ArrayList<>();
@@ -222,7 +351,10 @@ public class ScenePlanner {
       // A short numbered line with nothing under it was the description after all.
       final String detail = scenes.get(i).toString().strip();
       final String text = detail.isEmpty() ? headings.get(i) : detail;
-      if (!text.isEmpty()) found.add(cut(text) + suffix);
+      if (!text.isEmpty()) {
+        final String shown = cut(text);
+        found.add(shown + looks(shown, cast) + suffix);
+      }
     }
     return found;
   }

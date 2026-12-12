@@ -140,13 +140,14 @@ class ShowJobsTest {
     song();
     Files.write(songs.file(SONG, "jpg"), new byte[] {7});
     when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", "", 5)).thenReturn(List.of("one", "two"));
-    final String id = jobs.submit(new ShowJobs.Request("", SONG, null, "ignored", List.of()));
+    final String id = jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
 
     final Path folder = dir.resolve("shows").resolve(id);
     assertThat(Files.readAllBytes(folder.resolve("audio.mp3"))).containsExactly(8);
     assertThat(Files.readAllBytes(folder.resolve("slide-0.jpg"))).containsExactly(7);
     assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).asString().isEqualTo("one");
     assertThat(Files.readAllBytes(folder.resolve("slide-2.jpg"))).asString().isEqualTo("two");
+    assertThat(folder.resolve("scenes.txt")).hasContent("one\ntwo");
     verify(art).paint(ArtClient.Kind.SLIDE, "one");
     verify(art).paint(ArtClient.Kind.SLIDE, "two");
     verify(media).writeJpeg(folder.resolve("painting.png"), folder.resolve("slide-1.jpg"), 1920);
@@ -225,6 +226,17 @@ class ShowJobsTest {
         jobs.submit(new ShowJobs.Request("", "", upload("a.mp3", 1), "paper cut-outs", List.of()));
     assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
     verify(planner).plan("Slideshow", words, "paper cut-outs", 5);
+  }
+
+  @Test
+  void aSongIsPaintedFromItsLyricsWithTheDescriptionAsWishes() throws Exception {
+    song();
+    when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", "short blond hair", 5))
+        .thenReturn(List.of("one"));
+    final String id =
+        jobs.submit(new ShowJobs.Request("", SONG, null, "short blond hair", List.of()));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    verify(planner).plan("Dana's Day", "[Verse 1]\nOh Dana", "short blond hair", 5);
   }
 
   @Test

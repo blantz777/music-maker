@@ -4,13 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lantz.cloudchat.CloudChatProvider;
 import com.lantz.cloudchat.CloudChatRequest;
-import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -100,15 +101,20 @@ class ScenePlannerTest {
     assertThat(planner.plan("Dana's Day", "she loves kayaking", "", 3)).hasSize(3);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
     verify(provider).answer(sent.capture());
+    final String question =
+        "Title: Dana's Day\nPictures wanted: 3\n\nWhat it is about:\nshe loves kayaking"
+            + ScenePlanner.FORMAT;
+    final String conversation =
+        ((Map<?, ?>) sent.getValue().extraFields().get("metadata"))
+            .get("user_id")
+            .toString()
+            .substring("music-maker-".length());
+    assertThat(conversation).hasSize(36);
     assertThat(sent.getValue())
-        .isEqualTo(
-            CloudChatRequest.of(
-                    "brainiac",
-                    ScenePlanner.SYSTEM,
-                    List.of(),
-                    "Title: Dana's Day\nPictures wanted: 3\n\nWhat it is about:\nshe loves kayaking"
-                        + ScenePlanner.FORMAT)
-                .withMaxTokens(100));
+        .isEqualTo(Question.of("brainiac", ScenePlanner.SYSTEM, question, 100, conversation));
+    assertThat(sent.getValue().userPrompt()).isEqualTo(ScenePlanner.SYSTEM + "\n" + question);
+    assertThat(sent.getValue().system()).isEqualTo(ScenePlanner.SYSTEM);
+    assertThat(sent.getValue().maxTokens()).isEqualTo(100);
   }
 
   @Test
@@ -116,7 +122,7 @@ class ScenePlannerTest {
     when(provider.answer(any())).thenReturn("1. A lake");
     planner.plan("T", "the words", "paper cut-outs", 1);
     final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
-    verify(provider).answer(sent.capture());
+    verify(provider, times(2)).answer(sent.capture());
     assertThat(sent.getValue().toString())
         .contains(
             "What it is about:\nthe words\n\nWhat the pictures should bring out:\npaper cut-outs"
@@ -142,6 +148,52 @@ class ScenePlannerTest {
             "The of lights over the person, in ." + " Style: warm film." + ScenePlanner.NO_WORDS);
     assertThat(ScenePlanner.scrub("A dog. And 7 cats", java.util.Set.of()))
         .isEqualTo("A dog. And cats");
+  }
+
+  @Test
+  void thePeopleAreListedOnceAndTheirLooksGoWithEveryPictureThatShowsThem() {
+    final String woman = "the woman: in her early fifties, short blond hair";
+    final String man = "the man: gray hair, a short beard";
+    when(provider.answer(any()))
+        .thenReturn(
+            "**People:** " + woman + " ;\n" + man + ".; ; the dog; : spotted",
+            "Style: warm film\n1. The Woman laughs in a bar.\n2. A red kayak on a lake.\n"
+                + "3. The man and the woman walk a trail\n4. Their dog on a porch");
+    final String end = " Style: warm film." + ScenePlanner.NO_WORDS;
+    assertThat(planner.plan("T", "the words", "She is 52, blond. He has a beard", 4))
+        .containsExactly(
+            "The Woman laughs in a bar. People: " + woman + "." + end,
+            "A red kayak on a lake." + end,
+            "The man and the woman walk a trail People: " + woman + "; " + man + "." + end,
+            "Their dog on a porch People: " + woman + "; " + man + "." + end);
+    final ArgumentCaptor<CloudChatRequest> sent = ArgumentCaptor.forClass(CloudChatRequest.class);
+    verify(provider, times(2)).answer(sent.capture());
+    assertThat(sent.getAllValues().get(0).toString())
+        .contains(ScenePlanner.CAST_SYSTEM + "\nThe description:\nShe is fifty-two, blond. He has")
+        .doesNotContain(sent.getAllValues().get(1).extraFields().get("metadata").toString());
+    assertThat(sent.getAllValues().get(1).toString())
+        .contains(
+            "She is 52, blond. He has a beard\n\nThe people, by the only names to use for them:"
+                + " the woman, the man. Name each one a picture shows; never write the couple,"
+                + " the family or they."
+                + ScenePlanner.FORMAT);
+  }
+
+  @Test
+  void aDescriptionWithoutPeopleOrNoDescriptionAddsNoLooks() {
+    when(provider.answer(any())).thenReturn("none", "1. A man on a hill");
+    assertThat(planner.plan("T", "the words", "paper cut-outs", 1))
+        .containsExactly("A man on a hill" + ScenePlanner.NO_WORDS);
+    assertThat(ScenePlanner.parse("1. A man on a hill", 1))
+        .containsExactly("A man on a hill" + ScenePlanner.NO_WORDS);
+  }
+
+  @Test
+  void numbersUnderAHundredAreSpelledOut() {
+    assertThat(ScenePlanner.spelled("0, 7, 12, 19, 20, 21, 55, 90, 99; 100 and 1999 stay, a1 too"))
+        .isEqualTo(
+            "zero, seven, twelve, nineteen, twenty, twenty-one, fifty-five, ninety, ninety-nine;"
+                + " 100 and 1999 stay, a1 too");
   }
 
   @Test
