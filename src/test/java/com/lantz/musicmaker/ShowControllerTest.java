@@ -163,6 +163,23 @@ class ShowControllerTest {
   }
 
   @Test
+  void aWaitingJobSaysWhatIsAheadOfIt() {
+    when(jobs.get(ID))
+        .thenReturn(
+            Optional.of(new ShowJobs.Job(ID, ShowJobs.Stage.WAITING, "T", 0, 0, null, null)));
+    when(jobs.ahead(ID)).thenReturn(new ShowJobs.Ahead(2, 400));
+    assertThat(controller.show(ID).getBody())
+        .containsExactly(
+            Map.entry("id", ID),
+            Map.entry("stage", ShowJobs.Stage.WAITING),
+            Map.entry("title", "T"),
+            Map.entry("done", 0),
+            Map.entry("total", 0),
+            Map.entry("ahead", 2),
+            Map.entry("wait", 400L));
+  }
+
+  @Test
   void aKeptSlideshowComesWithWhatThePlayerNeeds() throws Exception {
     keep();
     when(jobs.get(ID))

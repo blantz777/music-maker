@@ -34,7 +34,11 @@ once and added to every picture that shows them, so the people stay alike. When 
 or the words say that years pass ("now, 27 years later"), the people are listed for the earlier
 time and for now, each picture belongs to one of the two, and its people look their age then; each slideshow's folder
 keeps `scenes.txt`, what every picture was painted from. A recording
-with fewer than eight words is painted from the description alone, or from its title. The page plays it,
+with fewer than eight words is painted from the description alone, or from its title. Painted slideshows are painted one at a
+time, in the order they were asked for (`WaitingLine`): the art server paints one picture at a
+time, so two at once would take turns picture by picture and both finish late. One that waits
+shows how many are ahead of it and about how long until it starts, from the pictures those still
+need and how long the last picture took. Photo slideshows don't wait. The page plays it,
 and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). The newest
 `music-maker.max-shows` (10) are kept, each a folder in `music-maker.shows-dir`.
 
@@ -74,6 +78,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture, and first who the people are and how they look at each time shown. Both answers are JSON of a set shape (`output_config.format`), which the router answers on its structured-output path: the system message is used, and the chat route's memory, knowledge base and web tools are not. A numbered list is still read if JSON doesn't come. |
 | `Question` | One question to `brainiac`: the router's chat route leaves out a client's system message and shares one conversation per caller per hour, so the rules go at the top of the question and each question is a conversation of its own (`metadata.user_id`). Used for lyrics, scene plans and the cast list. |
+| `WaitingLine` | The line painted slideshows wait in: whose turn it is, and how many slideshows and pictures are ahead of each. In memory only: a restart empties it, as it ends the jobs. |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
 | `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |
 | `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |

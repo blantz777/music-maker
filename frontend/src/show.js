@@ -165,11 +165,22 @@ async function make(e) {
 function working(job) {
   el('working-lyrics-card').classList.add('hidden')
   if (job.stage === 'AUDIO') return busy('🎧', 'Getting the audio ready…', NOTE)
+  if (job.stage === 'WAITING') return inLine(job)
   if (job.stage === 'WORDS') return busy('👂', 'Listening for the words…', NOTE)
   const n = `${Math.min(job.done + 1, job.total)} of ${job.total}`
   return mode === 'photos'
     ? busy('🖼️', `Getting photo ${n} ready…`, NOTE)
     : busy('🎨', `Painting picture ${n}…`, NOTE)
+}
+
+/** Other slideshows are painted first: how many, and about how long until this one starts. */
+function inLine(job) {
+  if (!job.ahead) return busy('🎨', 'Getting ready to paint…', NOTE)
+  const minutes = Math.max(1, Math.round(job.wait / 60))
+  const title = job.ahead === 1
+    ? 'One slideshow is ahead of yours…'
+    : `${job.ahead} slideshows are ahead of yours…`
+  return busy('⏳', title, `Yours starts in about ${minutes} minute${minutes === 1 ? '' : 's'}. ${NOTE}`)
 }
 
 /** Asks after the slideshow until it is done or has failed. */

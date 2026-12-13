@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,8 +28,9 @@ import org.springframework.stereotype.Service;
 /**
  * Puts slideshows together in the background: the audio is made ready (a Music Maker song, or any
  * uploaded recording), then the pictures (the user's photos, or pictures painted for it), then the
- * slideshow is kept. The page polls a job by its id, which is also the finished slideshow's id. The
- * MP4 is made the same way, when it is asked for.
+ * slideshow is kept. Painted slideshows are painted one at a time, in the order they came ({@link
+ * WaitingLine}). The page polls a job by its id, which is also the finished slideshow's id. The MP4
+ * is made the same way, when it is asked for.
  */
 @Service
 public class ShowJobs {
@@ -60,6 +62,9 @@ public class ShowJobs {
   /** The fewest words heard in a recording that count as its words. */
   static final int FEWEST_WORDS = 8;
 
+  /** How long one painted picture is taken to need until one has been timed. */
+  static final Duration A_PICTURE = Duration.ofSeconds(50);
+
   /** What the pictures are planned from when a recording has no words to go by. */
   static final String NO_WORDS = "An instrumental piece without words. Go by its title.";
 
@@ -67,6 +72,8 @@ public class ShowJobs {
   public enum Stage {
     /** The audio is being made ready. */
     AUDIO,
+    /** Other painted slideshows are ahead of it; {@link #ahead(String)} says how much. */
+    WAITING,
     /** The recording is being listened to, for words to paint pictures from. */
     WORDS,
     /** The pictures are being made ready or painted. */
@@ -120,10 +127,20 @@ public class ShowJobs {
       @Nullable String error,
       @Nullable Instant finishedAt) {}
 
+  /**
+   * What a waiting slideshow has ahead of it.
+   *
+   * @param shows how many slideshows are painted before it
+   * @param seconds about how long until its own painting starts
+   */
+  public record Ahead(int shows, long seconds) {}
+
   private static final Logger log = LoggerFactory.getLogger(ShowJobs.class);
 
   private final Map<String, Job> jobs = new ConcurrentHashMap<>();
   private final Set<String> filming = ConcurrentHashMap.newKeySet();
+  private final WaitingLine line = new WaitingLine();
+  private final AtomicLong pictureMillis = new AtomicLong(A_PICTURE.toMillis());
   private final MusicMakerProperties props;
   private final SongStore songs;
   private final ShowStore store;
@@ -222,6 +239,17 @@ public class ShowJobs {
   }
 
   /**
+   * What a painted slideshow has ahead of it in the line: one slideshow is painted at a time.
+   *
+   * @param id the id {@link #submit(Request)} returned
+   * @return nothing ahead once it is its turn
+   */
+  public Ahead ahead(final String id) {
+    final WaitingLine.Ahead ahead = line.ahead(id);
+    return new Ahead(ahead.shows(), pictureMillis.get() * ahead.pictures() / 1000);
+  }
+
+  /**
    * Starts making a kept slideshow's MP4, unless it is there or being made.
    *
    * @param id the slideshow's id
@@ -283,6 +311,7 @@ public class ShowJobs {
     } catch (Exception e) {
       fail(id, title, error, e);
     } finally {
+      line.leave(id);
       discard(request.audio());
       request.photos().forEach(ShowJobs::discard);
     }
@@ -314,6 +343,10 @@ public class ShowJobs {
       final String about,
       final double seconds)
       throws IOException, InterruptedException {
+    // One slideshow is planned and painted at a time: the art server paints one picture at a time,
+    // and planning between another's pictures would swap the art model out for the chat model.
+    jobs.put(id, new Job(id, Stage.WAITING, title, 0, 0, null, null));
+    line.enter(id, pictures(seconds, props.maxSlides()));
     // A song is planned from its lyrics and a recording from its own words, with what the user
     // asked for as wishes; a recording without words is planned from what the user asked for
     // alone, or from its title.
@@ -344,7 +377,10 @@ public class ShowJobs {
     final Path png = folder.resolve("painting.png");
     for (final String scene : scenes) {
       jobs.put(id, new Job(id, Stage.PICTURES, title, made, total, null, null));
+      final Instant began = clock.instant();
       Files.write(png, art.paint(ArtClient.Kind.SLIDE, scene));
+      pictureMillis.set(Duration.between(began, clock.instant()).toMillis());
+      line.painted(id);
       media.writeJpeg(png, folder.resolve("slide-" + made + ".jpg"), PHOTO_SIDE);
       made++;
     }

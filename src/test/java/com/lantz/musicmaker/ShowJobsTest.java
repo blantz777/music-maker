@@ -24,6 +24,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -312,6 +315,113 @@ class ShowJobsTest {
     assertThat(jobs.get(id))
         .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_AUDIO, NOW));
     verify(media, never()).writeMp3(any(), any());
+  }
+
+  @Test
+  void aPaintedSlideshowAloneGoesStraightThroughTheLine() throws Exception {
+    song();
+    final List<ShowJobs.Ahead> ahead = new ArrayList<>();
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt()))
+        .thenAnswer(
+            call -> {
+              final String id;
+              try (java.util.stream.Stream<Path> folders = Files.list(dir.resolve("shows"))) {
+                id = folders.findFirst().orElseThrow().getFileName().toString();
+              }
+              jobs.get(id).ifPresent(seen::add);
+              ahead.add(jobs.ahead(id));
+              return List.of("one");
+            });
+    final String id = jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
+    assertThat(seen.get(0))
+        .isEqualTo(new ShowJobs.Job(id, ShowJobs.Stage.WAITING, "Dana's Day", 0, 0, null, null));
+    assertThat(ahead).containsExactly(new ShowJobs.Ahead(0, 0));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+    // One that failed has left the line too.
+    when(art.paint(any(), anyString())).thenThrow(new IOException("down"));
+    final String failed = jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
+    assertThat(jobs.get(failed).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.ERROR);
+    doReturn(new byte[] {1}).when(art).paint(any(), anyString());
+    final String next = jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of()));
+    assertThat(jobs.get(next).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+  }
+
+  /** Waits, briefly, for something another thread does. */
+  private static void until(final java.util.function.BooleanSupplier done) throws Exception {
+    for (int i = 0; i < 500 && !done.getAsBoolean(); i++) Thread.sleep(10);
+    assertThat(done.getAsBoolean()).isTrue();
+  }
+
+  @Test
+  void paintedSlideshowsArePaintedOneAtATimeInTheOrderTheyCame() throws Exception {
+    song();
+    jobs = jobs(Executors.newVirtualThreadPerTaskExecutor());
+    when(planner.plan("First", "[Verse 1]\nOh Dana", "", 5)).thenReturn(List.of("a1", "a2"));
+    when(planner.plan("Second", "[Verse 1]\nOh Dana", "", 5)).thenReturn(List.of("b1"));
+    // Every picture takes half a minute, and waits to be let through.
+    final Semaphore asked = new Semaphore(0);
+    final Semaphore go = new Semaphore(0);
+    when(art.paint(any(), anyString()))
+        .thenAnswer(
+            call -> {
+              asked.release();
+              go.acquire();
+              now.updateAndGet(t -> t.plusSeconds(30));
+              return new byte[] {1};
+            });
+    try {
+      final String first = jobs.submit(new ShowJobs.Request("First", SONG, null, "", List.of()));
+      assertThat(asked.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+      final String second = jobs.submit(new ShowJobs.Request("Second", SONG, null, "", List.of()));
+      // Five pictures were expected of the first; until one is timed, each counts as 50 seconds.
+      until(() -> jobs.ahead(second).equals(new ShowJobs.Ahead(1, 250)));
+      assertThat(jobs.get(second))
+          .contains(new ShowJobs.Job(second, ShowJobs.Stage.WAITING, "Second", 0, 0, null, null));
+      assertThat(jobs.ahead(first)).isEqualTo(new ShowJobs.Ahead(0, 0));
+      verify(planner, never()).plan(eq("Second"), anyString(), anyString(), anyInt());
+
+      go.release();
+      assertThat(asked.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+      // One painted in 30 seconds, four to go.
+      assertThat(jobs.ahead(second)).isEqualTo(new ShowJobs.Ahead(1, 120));
+
+      go.release();
+      assertThat(asked.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(jobs.get(first).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+      assertThat(jobs.ahead(second)).isEqualTo(new ShowJobs.Ahead(0, 0));
+      go.release();
+      until(() -> jobs.get(second).orElseThrow().stage() == ShowJobs.Stage.DONE);
+      final org.mockito.InOrder order = org.mockito.Mockito.inOrder(art, planner);
+      order.verify(art).paint(ArtClient.Kind.SLIDE, "a2");
+      order.verify(planner).plan(eq("Second"), anyString(), anyString(), anyInt());
+      order.verify(art).paint(ArtClient.Kind.SLIDE, "b1");
+    } finally {
+      jobs.shutdown();
+    }
+  }
+
+  @Test
+  void aSlideshowStoppedWhileWaitingFails() throws Exception {
+    song();
+    jobs = jobs(Executors.newVirtualThreadPerTaskExecutor());
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of("one"));
+    final Semaphore asked = new Semaphore(0);
+    when(art.paint(any(), anyString()))
+        .thenAnswer(
+            call -> {
+              asked.release();
+              new Semaphore(0).acquire();
+              return new byte[] {1};
+            });
+    final String first = jobs.submit(new ShowJobs.Request("First", SONG, null, "", List.of()));
+    assertThat(asked.tryAcquire(5, TimeUnit.SECONDS)).isTrue();
+    final String second = jobs.submit(new ShowJobs.Request("Second", SONG, null, "", List.of()));
+    until(() -> jobs.ahead(second).shows() == 1);
+    jobs.shutdown();
+    until(() -> jobs.get(second).orElseThrow().stage() == ShowJobs.Stage.ERROR);
+    until(() -> jobs.get(first).orElseThrow().stage() == ShowJobs.Stage.ERROR);
+    assertThat(jobs.get(second).orElseThrow().error()).isEqualTo(ShowJobs.NO_ART);
+    verify(planner, times(1)).plan(anyString(), anyString(), anyString(), anyInt());
   }
 
   @Test

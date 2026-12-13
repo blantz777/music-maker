@@ -172,6 +172,34 @@ describe('a slideshow of painted pictures', () => {
     expect(text('working-title')).toBe('Listening for the words…')
   })
 
+  it('waits its turn behind other painted slideshows', async () => {
+    await boot({
+      'POST /api/shows': reply({ id: 'show-1' }),
+      'GET /api/shows/show-1': [
+        reply({ id: 'show-1', stage: 'WAITING', done: 0, total: 0, ahead: 2, wait: 400 }),
+        reply({ id: 'show-1', stage: 'WAITING', done: 0, total: 0, ahead: 1, wait: 20 }),
+        reply({ id: 'show-1', stage: 'WAITING', done: 0, total: 0, ahead: 1, wait: 95 }),
+        reply({ id: 'show-1', stage: 'WAITING', done: 0, total: 0, ahead: 0, wait: 0 }),
+        reply(SHOW),
+      ],
+    })
+    $('btn-any-audio').click()
+    $('show-mode-paint').click()
+    choose('show-audio', 'song.mp3')
+    $('show-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    expect(text('working-title')).toBe('2 slideshows are ahead of yours…')
+    expect(text('working-sub')).toContain('Yours starts in about 7 minutes. It’s fine to leave')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(text('working-title')).toBe('One slideshow is ahead of yours…')
+    expect(text('working-sub')).toContain('Yours starts in about 1 minute. ')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(text('working-sub')).toContain('Yours starts in about 2 minutes. ')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(text('working-title')).toBe('Getting ready to paint…')
+    expect(text('working-sub')).not.toContain('Yours starts')
+  })
+
   it('is painted from the lyrics for a Music Maker song', async () => {
     const { fetchMock } = await boot({
       'GET /api/songs': reply([{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-04T10:00:00Z' }]),

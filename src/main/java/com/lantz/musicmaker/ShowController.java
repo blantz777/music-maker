@@ -118,6 +118,11 @@ public class ShowController {
     view.put("done", job.get().done());
     view.put("total", job.get().total());
     if (job.get().error() != null) view.put("error", job.get().error());
+    if (job.get().stage() == ShowJobs.Stage.WAITING) {
+      final ShowJobs.Ahead ahead = jobs.ahead(id);
+      view.put("ahead", ahead.shows());
+      view.put("wait", ahead.seconds());
+    }
     store
         .find(id)
         .ifPresent(
