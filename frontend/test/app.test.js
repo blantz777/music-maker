@@ -328,6 +328,8 @@ describe('earlier songs', () => {
     })
     const button = () => document.querySelector('#earlier-list .made-delete')
     expect(button().getAttribute('aria-label')).toBe('Delete Dana’s <Day>')
+    expect(button().dataset.tip).toBe('Delete')
+    expect(document.querySelector('#earlier-list .made-rename').dataset.tip).toBe('Rename')
     button().click()
     expect(button().textContent).toBe('Delete?')
     expect(button().classList.contains('armed')).toBe(true)

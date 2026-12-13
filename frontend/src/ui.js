@@ -36,8 +36,8 @@ export function row(id, title, sub) {
       <span>${escHtml(title)}</span>
       <span class="earlier-sub">${escHtml(sub)}</span>
     </button>
-    <button type="button" class="made-rename" data-id="${escHtml(id)}" data-title="${escHtml(title)}" aria-label="Rename ${escHtml(title)}">✎</button>
-    <button type="button" class="made-delete" data-id="${escHtml(id)}" aria-label="Delete ${escHtml(title)}">✕</button>
+    <button type="button" class="made-rename" data-tip="Rename" data-id="${escHtml(id)}" data-title="${escHtml(title)}" aria-label="Rename ${escHtml(title)}">✎</button>
+    <button type="button" class="made-delete" data-tip="Delete" data-id="${escHtml(id)}" aria-label="Delete ${escHtml(title)}">✕</button>
   </div>`
 }
 

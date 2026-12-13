@@ -191,16 +191,36 @@ audio { width: 100%; }
   color: var(--text); font-size: 15px; font-family: inherit; text-align: left;
 }
 .earlier-song:hover { border-color: var(--accent); }
-.made-row { display: flex; gap: 6px; margin-bottom: 6px; }
-.made-row .earlier-song { margin-bottom: 0; min-width: 0; }
+/* One box for a row: the name that opens it, then a little space, rename and delete. */
+.made-row {
+  display: flex; align-items: stretch; margin-bottom: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.made-row:hover, .made-row:focus-within { border-color: var(--accent); }
+.made-row .earlier-song {
+  margin-bottom: 0; min-width: 0; margin-right: 10px;
+  border: none; border-radius: 0; background: none;
+}
 .made-delete, .made-rename {
-  flex: none; min-width: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
-  background: var(--surface); border: 1px solid var(--border);
+  flex: none; min-width: 38px; padding: 0 10px; cursor: pointer;
+  background: none; border: none; border-left: 1px solid var(--border);
   color: var(--muted); font-size: 14px; font-family: inherit;
 }
-.made-rename:hover { border-color: var(--accent); color: var(--accent-dark); }
-.made-delete:hover { border-color: var(--red); color: var(--red); }
-.made-delete.armed { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+.made-row > :last-child { border-radius: 0 9px 9px 0; }
+/* The hover hint, drawn by the page: the browser's own tooltip is slow and sometimes absent. */
+.made-delete, .made-rename { position: relative; }
+.made-delete::after, .made-rename::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+  transform: translateX(-50%); padding: 4px 9px; border-radius: 6px; white-space: nowrap;
+  background: var(--text); color: #fff; font-size: 12px; font-weight: 500;
+  opacity: 0; pointer-events: none; transition: opacity .12s ease; z-index: 5;
+}
+.made-delete:hover::after, .made-rename:hover::after,
+.made-delete:focus-visible::after, .made-rename:focus-visible::after { opacity: 1; }
+.made-delete.armed::after { display: none; }
+.made-rename:hover { background: var(--accent-soft); color: var(--accent-dark); }
+.made-delete:hover { color: var(--red); background: rgba(180,60,50,0.08); }
+.made-delete.armed { background: var(--red); color: #fff; font-weight: 600; }
 .earlier-sub { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
 /* ── Cover and slideshow ── */
