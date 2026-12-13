@@ -135,7 +135,10 @@ public final class Catalog {
               "rnb",
               "R&B / soul",
               "r&b, soul, smooth groove, electric piano, warm bass, harmonies"),
-          new Style("hiphop", "Hip-hop", "hip hop, rap, boom bap drums, deep bass, rhythmic flow"),
+          new Style(
+              "hiphop",
+              "Rap / hip-hop",
+              "rap, hip hop, rapped vocals, rhythmic spoken flow, boom bap drums, deep bass"),
           new Style(
               "swing",
               "Jazz / swing",
