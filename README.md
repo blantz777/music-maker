@@ -1,5 +1,7 @@
 # Music Maker
 
+![Music Maker: the landing page, with Create a song and Create a slideshow](docs/screenshot.jpg)
+
 A page that asks a few questions about someone (who the song is for and from, the occasion, how
 you met, what you think of when you think of them, a music style) and makes them a song. One
 question per page, then one press: the lyrics are written, the song is sung, and the page plays it.
