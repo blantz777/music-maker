@@ -2,7 +2,7 @@
 // recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
 
-import { busy, el, escHtml, panel, rest, sleep } from './ui.js'
+import { api, busy, el, escHtml, panel, rest, sleep } from './ui.js'
 
 export const PENDING_SHOW_KEY = 'musicmaker.pendingShow'
 // Polling: every 3 s; give up after 10 failed polls in a row.
@@ -67,7 +67,7 @@ function render() {
       img.style.opacity = '0'
       continue
     }
-    const url = `/api/shows/${current.id}/slides/${pic.slide}`
+    const url = api(`api/shows/${current.id}/slides/${pic.slide}`)
     if (img.dataset.url !== url) {
       img.dataset.url = url
       img.src = url
@@ -150,7 +150,7 @@ async function make(e) {
   else form.append('about', el('show-about').value)
   working({ stage: 'AUDIO' })
   try {
-    const res = await fetch('/api/shows', { method: 'POST', body: form })
+    const res = await fetch(api('api/shows'), { method: 'POST', body: form })
     const body = await res.json()
     if (!res.ok) throw new Error(body.error)
     remember({ id: body.id, mode })
@@ -190,7 +190,7 @@ async function poll(id) {
   while (mine === run) {
     let job = null
     try {
-      const res = await fetch(`/api/shows/${id}`)
+      const res = await fetch(api(`api/shows/${id}`))
       if (res.status === 404) return formError('That slideshow is gone. Please make it again.')
       if (res.ok) job = await res.json()
     } catch { /* counted below */ }
@@ -221,7 +221,7 @@ function openShow(job) {
     delete el(`show-layer-${layer}`).dataset.url
   }
   el('show-title-text').textContent = job.title
-  el('show-player').src = `/api/shows/${job.id}/audio`
+  el('show-player').src = api(`api/shows/${job.id}/audio`)
   // Only a Music Maker song has a gift page; uploaded audio has no one it was written for.
   el('btn-show-gift').classList.toggle('hidden', !job.songId)
   panel('show')
@@ -235,7 +235,7 @@ function openShow(job) {
 function video(state, failed = false) {
   el('btn-show-video').classList.toggle('hidden', state !== 'NONE')
   el('show-video-link').classList.toggle('hidden', state !== 'READY')
-  el('show-video-link').href = `/api/shows/${current.id}/video`
+  el('show-video-link').href = api(`api/shows/${current.id}/video`)
   el('show-video-note').textContent = state === 'MAKING'
     ? '🎬 Making the video… the download appears here in a minute.'
     : failed ? '⚠ The video couldn’t be made. Please try again.' : ''
@@ -245,7 +245,7 @@ async function film() {
   const id = current.id
   video('MAKING')
   try {
-    const res = await fetch(`/api/shows/${id}/video`, { method: 'POST' })
+    const res = await fetch(api(`api/shows/${id}/video`), { method: 'POST' })
     if (!res.ok) throw new Error()
   } catch {
     if (current && current.id === id) video('NONE', true)
@@ -263,7 +263,7 @@ async function watchVideo(id) {
     if (mine !== run) return
     let state = null
     try {
-      const res = await fetch(`/api/shows/${id}`)
+      const res = await fetch(api(`api/shows/${id}`))
       if (res.ok) state = (await res.json()).video
     } catch { /* counted below */ }
     if (mine !== run) return
@@ -275,7 +275,7 @@ async function watchVideo(id) {
 
 export async function openKept(id) {
   try {
-    const res = await fetch(`/api/shows/${id}`)
+    const res = await fetch(api(`api/shows/${id}`))
     if (!res.ok) throw new Error()
     const job = await res.json()
     if (job.stage !== 'DONE') throw new Error()
@@ -298,7 +298,7 @@ function leave() {
 async function loadShows() {
   let shows = []
   try {
-    const res = await fetch('/api/shows')
+    const res = await fetch(api('api/shows'))
     if (res.ok) shows = await res.json()
   } catch { /* the list is a nicety */ }
   el('shows-list').innerHTML = shows.map(s =>

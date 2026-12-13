@@ -2,7 +2,7 @@
 // (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
 // this service's own /api. Slideshows are in show.js.
 
-import { busy, clock, el, escHtml, panel, rest, showError, sleep } from './ui.js'
+import { api, busy, clock, el, escHtml, panel, rest, showError, sleep } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
 
@@ -190,7 +190,7 @@ function turnTo(page) {
 async function make() {
   working({ stage: 'LYRICS' })
   try {
-    const res = await fetch('/api/songs', {
+    const res = await fetch(api('api/songs'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(answers),
@@ -211,7 +211,7 @@ async function poll(id) {
   while (mine === run) {
     let job = null
     try {
-      const res = await fetch(`/api/songs/${id}`)
+      const res = await fetch(api(`api/songs/${id}`))
       if (res.status === 404) return failed('That song is gone. Please make it again.')
       if (res.ok) job = await res.json()
     } catch { /* counted below */ }
@@ -254,8 +254,8 @@ function failed(message) {
 function showSong(job) {
   stopWorking()
   el('song-title').textContent = job.title
-  el('song-audio').src = `/api/songs/${job.id}/audio`
-  el('song-download').href = `/api/songs/${job.id}/audio`
+  el('song-audio').src = api(`api/songs/${job.id}/audio`)
+  el('song-download').href = api(`api/songs/${job.id}/audio`)
   el('song-lyrics').textContent = job.lyrics
   el('btn-song-show').dataset.id = job.id
   el('btn-song-show').dataset.title = job.title
@@ -267,7 +267,7 @@ function showSong(job) {
 /** Shows the song's cover once it is painted: 200 it is there, 202 not yet, anything else none. */
 async function cover(id) {
   const mine = ++coverRun
-  const url = `/api/songs/${id}/cover`
+  const url = api(`api/songs/${id}/cover`)
   el('song-cover').classList.add('hidden')
   el('song-cover-note').classList.add('hidden')
   for (let tries = 0; tries < COVER_TRIES && mine === coverRun; tries++) {
@@ -289,7 +289,7 @@ async function cover(id) {
 
 async function openSong(id) {
   try {
-    const res = await fetch(`/api/songs/${id}`)
+    const res = await fetch(api(`api/songs/${id}`))
     if (!res.ok) throw new Error()
     showSong(await res.json())
   } catch {
@@ -300,7 +300,7 @@ async function openSong(id) {
 async function loadEarlier() {
   let songs = []
   try {
-    const res = await fetch('/api/songs')
+    const res = await fetch(api('api/songs'))
     if (res.ok) songs = await res.json()
   } catch { /* the list is a nicety */ }
   el('earlier-list').innerHTML = songs.map(s =>
@@ -361,7 +361,7 @@ export async function start() {
   })
   render()
   try {
-    const res = await fetch('/api/choices')
+    const res = await fetch(api('api/choices'))
     if (!res.ok) throw new Error()
     choices = await res.json()
   } catch {

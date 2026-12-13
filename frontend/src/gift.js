@@ -2,14 +2,14 @@
 // for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
 // with who it is for and from and the maker's note, then plays the song or the slideshow.
 
-import { el, escHtml, panel } from './ui.js'
+import { api, el, escHtml, panel } from './ui.js'
 
 let hooks = {}
 let song = null
 let chosen = ''
 
 /** The page's link for a gift. */
-export const giftLink = id => `${window.location.origin}/?gift=${id}`
+export const giftLink = id => new URL(`?gift=${id}`, document.baseURI).href
 
 // ── Making one ───────────────────────────────────────────────────────────────
 
@@ -25,7 +25,7 @@ export async function openGiftForm(given) {
   panel('giftform')
   let shows = []
   try {
-    const res = await fetch('/api/shows')
+    const res = await fetch(api('api/shows'))
     if (res.ok) shows = await res.json()
   } catch { /* the song alone can still be given */ }
   const mine = shows.filter(s => s.songId === song.id)
@@ -51,7 +51,7 @@ async function make(e) {
   e.preventDefault()
   el('gift-error').classList.add('hidden')
   try {
-    const res = await fetch('/api/gifts', {
+    const res = await fetch(api('api/gifts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -89,7 +89,7 @@ export async function openGift(id) {
   panel('gift')
   let gift = null
   try {
-    const res = await fetch(`/api/gifts/${encodeURIComponent(id)}`)
+    const res = await fetch(api(`api/gifts/${encodeURIComponent(id)}`))
     if (res.ok) gift = await res.json()
   } catch { /* told below */ }
   el('gift-card').classList.toggle('hidden', !gift)

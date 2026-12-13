@@ -414,3 +414,14 @@ describe('the cover', () => {
     expect(visible('panel-showform')).toBe(true)
   })
 })
+
+describe('the app’s own paths', () => {
+  it('start in the folder the page is served in', async () => {
+    const { api } = await import('../src/ui.js')
+    expect(api('api/songs')).toBe('/api/songs')
+    expect(api('api/songs/a b?x=1', 'https://example.com/music/')).toBe('/music/api/songs/a%20b?x=1')
+    expect(api('api/songs', 'https://example.com/music/?gift=g1')).toBe('/music/api/songs')
+    const { giftLink } = await import('../src/gift.js')
+    expect(giftLink('g1')).toBe(`${window.location.origin}/?gift=g1`)
+  })
+})

@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 
 // Built by Gradle (npmBuild) into build/frontend/static, which the Spring Boot jar serves at "/".
+// The base is relative, and the page's own requests go through ui.js's api(), so the app also
+// works under a path of a reverse proxy ("/music/").
 export default defineConfig({
-  base: '/',
+  base: './',
   server: {
     port: 5175,
     host: true,

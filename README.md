@@ -47,6 +47,12 @@ covers, on defiant: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.f
 `music-maker.ffprobe`, Homebrew's by default) do the converting. Without the art server, songs and
 photo slideshows work as before; covers and painted slideshows don't appear.
 
+## Under a path of another site
+
+The page's own requests (`api()` in `ui.js`) and its built files are relative to the folder the
+page is served in, and a gift link is that folder plus `?gift=<id>`. So a reverse proxy can serve
+Music Maker under a path (`/music/` passed on to `http://defiant:8085/`) with nothing set here.
+
 ## Gifts
 
 A finished song has "Send as a gift": a page of its own for the person it is for

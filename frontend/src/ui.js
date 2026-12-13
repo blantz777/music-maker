@@ -6,6 +6,15 @@ export const PANELS = ['wizard', 'working', 'song', 'showform', 'show', 'giftfor
 export const el = id => document.getElementById(id)
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+/**
+ * A path of this app, from the folder its page is served in: "/api/songs" at the top of a site,
+ * "/music/api/songs" behind a reverse proxy that serves the app under "/music/".
+ */
+export function api(path, base = document.baseURI) {
+  const url = new URL(path, base)
+  return url.pathname + url.search
+}
+
 export function escHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
