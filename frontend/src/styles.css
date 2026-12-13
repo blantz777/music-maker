@@ -66,12 +66,6 @@ textarea { resize: vertical; min-height: 110px; }
 textarea:focus, input:focus { border-color: var(--accent); }
 input.other { margin-top: 12px; }
 
-/* A choice with the fields that belong to it, boxed so they read as one thing. */
-.group {
-  margin-top: 18px; padding: 4px 16px 16px; border-radius: 14px;
-  background: var(--surface); border: 1px solid var(--border);
-}
-.group .hint:last-child { margin-bottom: 0; }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .choice {
   padding: 12px 10px; border-radius: 10px; cursor: pointer;

@@ -19,6 +19,8 @@ let source = null
 let mode = 'photos'
 // Where an uploaded slideshow's recording comes from: a 'file', or a 'link' the server downloads.
 let from = 'file'
+// Which of the form's pages is showing.
+let at = 0
 let run = 0
 let current = null
 let animation = null
@@ -97,19 +99,41 @@ function still() {
 
 const FROM = 'from the words heard in the recording, and from what you ask for'
 
-/** Whether the form holds enough to make a slideshow. */
-function ready() {
-  if (!source && from === 'file' && !el('show-audio').files.length) return false
-  if (!source && from === 'link' && !el('show-link').value.trim()) return false
-  if (mode === 'photos') return el('show-photos').files.length > 0
-  return true
+// The form's pages, one question each, as in the song's questions. A slideshow for a Music Maker
+// song has its song already, so it skips that page.
+const PAGES = {
+  title: {
+    question: 'What is the slideshow called?',
+    hint: () => source
+      ? `For the song “${source.title}”.`
+      : 'Leave it empty to name it after the recording.',
+    ready: () => true,
+  },
+  song: {
+    question: 'Which song does it play?',
+    hint: () => 'Any recording: a song, a voice memo, a speech.',
+    ready: () => from === 'file' ? el('show-audio').files.length > 0 : Boolean(el('show-link').value.trim()),
+  },
+  pictures: {
+    question: 'Which pictures does it show?',
+    hint: () => '',
+    ready: () => mode === 'paint' || el('show-photos').files.length > 0,
+  },
 }
 
+const pages = () => source ? ['title', 'pictures'] : ['title', 'song', 'pictures']
+
 function renderForm() {
-  el('show-source').textContent = source
-    ? `For the song “${source.title}”.`
-    : 'For any recording: a song, a voice memo, a speech.'
-  el('show-song-field').classList.toggle('hidden', Boolean(source))
+  const all = pages()
+  const page = PAGES[all[at]]
+  const last = at === all.length - 1
+  el('show-progress-bar').style.width = `${Math.round(((at + 1) / all.length) * 100)}%`
+  el('show-step-count').textContent = `Question ${at + 1} of ${all.length}`
+  el('show-question').textContent = page.question
+  el('show-source').textContent = page.hint()
+  for (const name of Object.keys(PAGES)) {
+    el(`show-page-${name}`).classList.toggle('hidden', name !== all[at])
+  }
   el('show-from-file').classList.toggle('selected', from === 'file')
   el('show-from-link').classList.toggle('selected', from === 'link')
   el('show-audio-field').classList.toggle('hidden', from !== 'file')
@@ -122,7 +146,21 @@ function renderForm() {
     ? 'The photos fill the whole recording, each fading into the next.'
     : `Pictures are painted ${source ? 'from the lyrics, and from what you ask for' : FROM}, one for ` +
       'about every 20 seconds: up to twelve, a little under a minute each.'
-  el('btn-show-make').disabled = !ready()
+  el('btn-show-make').textContent = last ? 'Make the slideshow' : 'Next'
+  el('btn-show-make').disabled = !page.ready()
+}
+
+function home() {
+  leave()
+  hooks.home()
+}
+
+/** Back: to the page before, or from the first page to where the form was opened from. */
+function backward() {
+  if (at === 0) return home()
+  at--
+  el('show-error').classList.add('hidden')
+  renderForm()
 }
 
 /** Opens the form: for a Music Maker song ({id, title}), or for an uploaded recording (null). */
@@ -131,17 +169,21 @@ export function openShowForm(song) {
   source = song
   mode = 'photos'
   from = 'file'
+  at = 0
   el('show-form').reset()
   el('show-title').value = song ? song.title : ''
   el('show-error').classList.add('hidden')
   renderForm()
   panel('showform')
+  el('show-title').focus()
 }
 
-function formError(message) {
+/** Back to the form with what went wrong, on the song's page when `song` says it is about that. */
+function formError(message, song = false) {
   rest()
   remember(null)
   panel('showform')
+  if (song) at = pages().indexOf('song')
   renderForm()
   el('show-error').textContent = `⚠ ${message || 'Something went wrong. Please try again.'}`
   el('show-error').classList.remove('hidden')
@@ -149,7 +191,12 @@ function formError(message) {
 
 async function make(e) {
   e.preventDefault()
-  if (!ready()) return
+  const all = pages()
+  if (!PAGES[all[at]].ready()) return
+  if (at < all.length - 1) {
+    at++
+    return renderForm()
+  }
   const form = new FormData()
   form.append('title', el('show-title').value)
   if (source) form.append('songId', source.id)
@@ -161,7 +208,7 @@ async function make(e) {
   try {
     const res = await fetch(api('api/shows'), { method: 'POST', body: form })
     const body = await res.json()
-    if (!res.ok) throw new Error(body.error)
+    if (!res.ok) return formError(body.error, form.has('audioUrl'))
     remember({ id: body.id, mode })
     await poll(body.id)
   } catch (err) {
@@ -324,12 +371,8 @@ export async function startShows(given) {
   mode = 'photos'
   current = null
   animation = null
-  const home = () => {
-    leave()
-    hooks.home()
-  }
   el('btn-any-audio').addEventListener('click', () => openShowForm(null))
-  el('btn-show-back').addEventListener('click', home)
+  el('btn-show-back').addEventListener('click', backward)
   el('btn-show-home').addEventListener('click', home)
   el('show-form').addEventListener('submit', make)
   el('show-form').addEventListener('input', renderForm)

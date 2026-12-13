@@ -141,14 +141,16 @@
 
   <!-- ── A new slideshow ── -->
   <div id="panel-showform" class="hidden">
+    <div class="progress"><div class="progress-bar" id="show-progress-bar"></div></div>
+    <div class="step-count" id="show-step-count"></div>
     <div id="show-error" class="error-box hidden"></div>
     <form id="show-form" autocomplete="off">
-      <h1 class="question">A slideshow</h1>
+      <h1 class="question" id="show-question"></h1>
       <div class="hint" id="show-source"></div>
-      <label class="field-label" for="show-title">Title</label>
-      <input type="text" id="show-title" maxlength="80" placeholder="e.g. Dana’s birthday" />
-      <div id="show-song-field" class="group">
-        <div class="field-label">The song</div>
+      <div id="show-page-title">
+        <input type="text" id="show-title" maxlength="80" placeholder="e.g. Dana’s birthday" aria-labelledby="show-question" />
+      </div>
+      <div id="show-page-song">
         <div class="choices">
           <button type="button" class="choice" id="show-from-file">My own song</button>
           <button type="button" class="choice" id="show-from-link">A song from a link</button>
@@ -162,8 +164,7 @@
           <input type="url" id="show-link" maxlength="2000" placeholder="https://example.com/our-song.mp3" />
         </div>
       </div>
-      <div class="group">
-      <div class="field-label">The pictures</div>
+      <div id="show-page-pictures">
       <div class="choices">
         <button type="button" class="choice" id="show-mode-photos">My own photos</button>
         <button type="button" class="choice" id="show-mode-paint">Paint pictures for me</button>
@@ -181,7 +182,7 @@
       </div>
       <div class="btn-row">
         <button type="button" class="btn-outline" id="btn-show-back">Back</button>
-        <button type="submit" class="btn" id="btn-show-make">Make the slideshow</button>
+        <button type="submit" class="btn" id="btn-show-make">Next</button>
       </div>
     </form>
   </div>
