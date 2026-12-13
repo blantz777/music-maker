@@ -6,29 +6,12 @@ A page that asks a few questions about someone (who the song is for and from, th
 you met, what you think of when you think of them, a music style) and makes them a song. One
 question per page, then one press: the lyrics are written, the song is sung, and the page plays it.
 
-The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow" asks
-for a recording, and the songs and slideshows made before are listed below. Back on the first
-question, and on the slideshow pages, returns there. Everyone who can open the page sees and plays every song and slideshow, but only its maker
-renames or deletes one (`Makers`). There is no sign-in: a browser makes itself a random key, keeps
-it, and sends it with each request (`X-Maker-Key`); what it creates is stamped with the key's hash
-and the name the visitor typed on the landing page (`X-Maker-Name`, shown as "by …"), in
-`~/ai-env/music-maker/makers/<id>.json`. A request that did not come through the reverse proxy (no
-`X-Forwarded-For`) is from the home network and may change anything, including what was made
-before. Each maker keeps their newest `music-maker.max-per-maker` songs and slideshows (10 each);
-`max-songs` and `max-shows` (100) are the limits for everyone together. A key lives in one
-browser: another device, or a browser whose data was cleared, is another maker.
+The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow"
+starts the slideshow's, and below them everyone's songs and slideshows are listed, with who made
+each.
 
-The slideshow form asks one question per page, as the song does: its name, its song (skipped for
-a Music Maker song), its pictures. A slideshow's recording is "My own song" (an uploaded file) or "A song from a link": the
-server downloads a link itself (`audioUrl`; `AudioFetcher`), and because the page is open to
-anyone it only follows `http(s)` links to public addresses, never to this machine or the home
-network, checks every redirect the same way, and stops at 100 MB. A link has to point at the
-audio file itself, not at a page that plays it. A slideshow without a title takes its
-song's, or its uploaded recording's file name ("Road_trip.m4a" is listed as "Road trip"). Each listed song and slideshow has a ✕
-beside it: one press asks ("Delete?"), a second deletes it (`DELETE /api/songs/{id}`,
-`DELETE /api/shows/{id}`) with its audio, cover, pictures and video. The ✎ beside it asks for a
-new name (`PATCH /api/songs/{id}`, `PATCH /api/shows/{id}` with `{"title"}`). A gift page of a deleted
-song stops working.
+**Try it: [www.blantz.net/music](https://www.blantz.net/music/)** (how it is served there is under
+"Under a path of another site").
 
 ```
 browser ── POST /api/songs {answers} ──► music-maker :8085
@@ -42,14 +25,45 @@ The music step goes through the router, as text to speech does: ACE-Step runs on
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
 and loads it again afterwards (Ai-router's CLAUDE.md, "Song generation").
 
+## Who may change what
+
+Everyone who can open the page sees and plays every song and slideshow, but only its maker renames
+or deletes one (`Makers`). There is no sign-in:
+
+- A browser makes itself a random key, keeps it (`localStorage`), and sends it with each request
+  (`X-Maker-Key`). What it creates is stamped with the key's SHA-256 and with the name typed into
+  "Your name" on the landing page (`X-Maker-Name`, listed as "by …"), in
+  `music-maker.makers-dir` (`~/ai-env/music-maker/makers/<id>.json`).
+- The lists say which entries are the visitor's (`mine`); only those show ✎ (rename, `PATCH
+  /api/songs/{id}` or `/api/shows/{id}` with `{"title"}`) and ✕ (delete, `DELETE` on the same
+  paths; one press asks "Delete?", a second deletes it with its audio, cover, pictures and video).
+  The server answers 403 to anyone else.
+- A request that did not come through the reverse proxy (no `X-Forwarded-For`) is from the home
+  network and may change anything, including what was made before there were makers. To manage the
+  lists, open the page on defiant directly, not through `www.blantz.net`.
+- A key lives in one browser: another device, a private window, or a browser whose data was
+  cleared is another maker.
+- Each maker keeps their newest `music-maker.max-per-maker` (10) songs and as many slideshows;
+  making one more drops their own oldest. `music-maker.max-songs` and `music-maker.max-shows` (100)
+  are the limits for everyone together.
+
+A gift page of a deleted song stops working.
+
 ## Covers and slideshows
 
 The wizard's last question asks what the song's cover should show (it can be left empty). The
 cover is painted after the song is playable, about five minutes later: the song page shows it when
 it is ready, and it is set into the MP3 as its artwork (`<id>.jpg` beside the song).
 
-A slideshow plays pictures along with a recording, each fading into the next with a slow zoom. The
-recording is a kept song or any audio file you upload; the pictures are your own photos (JPEG, PNG,
+A slideshow plays pictures along with a recording, each fading into the next with a slow zoom. Its
+form asks one question per page, as the song's does: its name, its song (skipped when it was
+opened from a Music Maker song), its pictures. The recording is a kept song, "My own song" (any
+audio file you upload) or "A song from a link": the server downloads a link itself (`audioUrl`,
+`AudioFetcher`), and because the page is open to anyone it only follows `http(s)` links to public
+addresses, never to this machine or the home network, checks every redirect the same way, and
+stops at 100 MB. A link has to point at the audio file itself, not at a page that plays it. A
+slideshow without a title takes its song's, or its recording's file name ("Road_trip.m4a" is
+listed as "Road trip"). The pictures are your own photos (JPEG, PNG,
 HEIC; up to `music-maker.max-photos`) or painted from the words (one for
 about every 20 seconds, 4 to `music-maker.max-slides`; under a minute each). An uploaded
 recording's words are heard by the cluster's Whisper server (`music-maker.whisper-url`,
@@ -65,8 +79,8 @@ time, in the order they were asked for (`WaitingLine`): the art server paints on
 time, so two at once would take turns picture by picture and both finish late. One that waits
 shows how many are ahead of it and about how long until it starts, from the pictures those still
 need and how long the last picture took. Photo slideshows don't wait. The page plays it,
-and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). The newest
-`music-maker.max-shows` (10) are kept, each a folder in `music-maker.shows-dir`.
+and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). Each is a folder in
+`music-maker.shows-dir`; how many are kept is under "Who may change what".
 
 Pictures come from the router's `POST /v1/images/art` (Z-Image Turbo for slides, Qwen-Image for
 covers, on defiant: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.ffmpeg`,
@@ -78,6 +92,9 @@ photo slideshows work as before; covers and painted slideshows don't appear.
 The page's own requests (`api()` in `ui.js`) and its built files are relative to the folder the
 page is served in, and a gift link is that folder plus `?gift=<id>`. So a reverse proxy can serve
 Music Maker under a path (`/music/` passed on to `http://defiant:8085/`) with nothing set here.
+That is how it is public: Apache on `www.blantz.net` passes `/music/` on, without a sign-in. The
+proxy has to leave `X-Forwarded-For` on what it passes (Apache's `mod_proxy` adds it by default):
+that header is what tells an outside visitor from the home network.
 
 ## Gifts
 
@@ -89,8 +106,8 @@ has the same button. With `music-maker.public-url` set (`https://www.blantz.net/
 starts there and opens for anyone, wherever the gift was made; without it the link is the address
 of the page it was made on. A gift only points at its song and slideshow (`GiftStore`,
 `<songs-dir>/gifts/<id>.json`), so it plays for as long as those are kept
-(`music-maker.max-songs`, `music-maker.max-shows`), and its link reaches only those who can reach
-this service.
+(see "Who may change what"), and its link reaches only those who can reach this service. Anyone
+may make a gift of any song.
 
 The wizard also asks how much the song should tease its recipient (`Catalog.TEASINGS`, from none
 to a full roast) and what it must leave out; both go to the lyric writer.
@@ -104,20 +121,22 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `LyricsWriter` | The lyric prompt (`SYSTEM` rules + the answers + the sections for the chosen length) and the reading of the model's answer: title line, section headings normalized to `[Verse 1]`, markdown and typographic marks removed, at most four lines a section (two in the outro). Asks twice before giving up. |
 | `SongSound` | What the music model gets: the style tags (style + voice + tone + tempo), the lyrics with names respelled the way they sound, and the song's length in seconds, worked out from the lyrics (about two words a second). |
 | `MusicClient` | The router's `POST /v1/audio/music`: style, lyrics, length and tempo in, MP3 out. |
-| `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish; the newest 10 songs stay on disk. |
-| `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (10); saving a song deletes the oldest past that. |
-| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs`, `GET /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
+| `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish, or when their song is deleted or renamed. |
+| `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (100, everyone's together); saving a song deletes the oldest past that. Renames and removes a song. |
+| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
+| `Makers` | Who made each song and slideshow, and so who may rename or delete it: the visitor of the current request (key, name, whether it came straight from the home network), a file per creation, and which of a maker's own give way to a new one. |
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
 | `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture, and first who the people are and how they look at each time shown. Both answers are JSON of a set shape (`output_config.format`), which the router answers on its structured-output path: the system message is used, and the chat route's memory, knowledge base and web tools are not. A numbered list is still read if JSON doesn't come. |
 | `Question` | One question to `brainiac`: the router's chat route leaves out a client's system message and shares one conversation per caller per hour, so the rules go at the top of the question and each question is a conversation of its own (`metadata.user_id`). Used for lyrics, scene plans and the cast list. |
 | `WaitingLine` | The line painted slideshows wait in: whose turn it is, and how many slideshows and pictures are ahead of each. In memory only: a restart empties it, as it ends the jobs. |
-| `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST`, list, state with the timeline, audio, slides, video). |
+| `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST` with `audio`, `audioUrl` or `songId`; list with `by` and `mine`; state with the timeline; rename, delete; audio, slides, video). |
+| `AudioFetcher` | Downloads a slideshow's recording from a link: public `http(s)` addresses only, every redirect checked, at most 100 MB. |
 | `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |
 | `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |
 | `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |
-| `frontend/` | The wizard (vanilla JS, Vite, Vitest). `STEPS` in `src/app.js` is the list of pages; answers and a song in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
+| `frontend/` | The page (vanilla JS, Vite, Vitest): `src/app.js` is the landing page and the song's questions (`STEPS` is the list of pages), `src/show.js` the slideshow's questions (`PAGES`) and player, `src/gift.js` the gift pages, `src/ui.js` what they share (panels, relative paths, the maker's key and name, the lists' rows with rename and delete). Answers and a song or slideshow in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 
 ## Tuning how good the songs are
 
