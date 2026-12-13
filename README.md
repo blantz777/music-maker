@@ -6,7 +6,8 @@ question per page, then one press: the lyrics are written, the song is sung, and
 
 The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow" asks
 for a recording, and the songs and slideshows made before are listed below. Back on the first
-question, and on the slideshow pages, returns there. Each listed song and slideshow has a ✕
+question, and on the slideshow pages, returns there. A slideshow without a title takes its
+song's, or its uploaded recording's file name ("Road_trip.m4a" is listed as "Road trip"). Each listed song and slideshow has a ✕
 beside it: one press asks ("Delete?"), a second deletes it (`DELETE /api/songs/{id}`,
 `DELETE /api/shows/{id}`) with its audio, cover, pictures and video. A gift page of a deleted
 song stops working.

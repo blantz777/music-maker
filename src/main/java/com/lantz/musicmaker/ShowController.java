@@ -58,7 +58,8 @@ public class ShowController {
   /**
    * Starts a slideshow.
    *
-   * @param title its title (optional)
+   * @param title its title (optional: a song's title, or an uploaded recording's file name, is
+   *     taken instead)
    * @param songId the Music Maker song it plays, or
    * @param audio an uploaded recording
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
@@ -85,7 +86,7 @@ public class ShowController {
     for (final MultipartFile photo : given) kept.add(keep(photo));
     final ShowJobs.Request request =
         new ShowJobs.Request(
-            clean(title, TITLE_MAX),
+            titled(title, upload ? audio : null),
             upload ? "" : songId.strip(),
             upload ? keep(java.util.Objects.requireNonNull(audio)) : null,
             described,
@@ -251,6 +252,19 @@ public class ShowController {
     final Path file = store.upload();
     upload.transferTo(file);
     return file;
+  }
+
+  /**
+   * The title asked for, or else the uploaded recording's file name without its folders and
+   * extension ("Road_trip.m4a" is "Road trip"). Empty when neither says anything.
+   */
+  private static String titled(final String title, final @Nullable MultipartFile audio) {
+    final String asked = clean(title, TITLE_MAX);
+    final String file = audio == null ? null : audio.getOriginalFilename();
+    if (!asked.isEmpty() || file == null) return asked;
+    final String name = file.substring(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+    final int dot = name.lastIndexOf('.');
+    return clean((dot > 0 ? name.substring(0, dot) : name).replace('_', ' '), TITLE_MAX);
   }
 
   /** One line, without control characters, at most {@code max} long. */

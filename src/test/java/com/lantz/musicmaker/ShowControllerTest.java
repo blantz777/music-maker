@@ -96,6 +96,36 @@ class ShowControllerTest {
   }
 
   @Test
+  void anUploadWithoutATitleIsNamedAfterItsFile() throws Exception {
+    final java.util.function.Function<String, String> named =
+        file -> {
+          try {
+            final ShowJobs other = mock(ShowJobs.class);
+            when(other.submit(any())).thenReturn("id-3");
+            new ShowController(other, store, Songs.props("l", "m", dir.toString()))
+                .create(" ", "", file(file, 1), "", null);
+            final ArgumentCaptor<ShowJobs.Request> sent =
+                ArgumentCaptor.forClass(ShowJobs.Request.class);
+            verify(other).submit(sent.capture());
+            return sent.getValue().title();
+          } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+          }
+        };
+    assertThat(named.apply("Road_trip 2026.final.m4a")).isEqualTo("Road trip 2026.final");
+    assertThat(named.apply("C:\\Users\\dana\\Our song.mp3")).isEqualTo("Our song");
+    assertThat(named.apply("/tmp/up/memo.wav")).isEqualTo("memo");
+    assertThat(named.apply("memo")).isEqualTo("memo");
+    assertThat(named.apply(".hidden")).isEqualTo(".hidden");
+    assertThat(named.apply("x".repeat(ShowController.TITLE_MAX + 5) + ".mp3"))
+        .hasSize(ShowController.TITLE_MAX);
+    final MultipartFile nameless = mock(MultipartFile.class);
+    when(nameless.getOriginalFilename()).thenReturn(null);
+    controller.create("", "", nameless, "", null);
+    assertThat(submitted().title()).isEmpty();
+  }
+
+  @Test
   void longTextIsCut() throws Exception {
     controller.create(
         "t".repeat(ShowController.TITLE_MAX + 1),
