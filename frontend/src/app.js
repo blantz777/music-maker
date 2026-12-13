@@ -32,9 +32,11 @@ export const STEPS = [
     hint: 'Just their first name.', placeholder: 'e.g. Dana' },
   { id: 'from', kind: 'text', required: true, ask: () => 'And who is it from?',
     hint: 'Your first name, the way they know you.', placeholder: 'e.g. Brian' },
-  { id: 'sounds', kind: 'sounds', ask: () => 'Could either name be sung wrong?',
-    hint: 'If a name isn’t said the way it’s spelled, write how it sounds (Siobhan → shiv-AWN). ' +
-      'Leave these empty if the spelling is fine.' },
+  { id: 'sounds', kind: 'sounds', optional: true,
+    ask: () => 'Optional: is either name said differently than it’s spelled?',
+    hint: 'Most names are sung right as they are, so most people leave this page empty and ' +
+      'press Skip. Only for a name that isn’t said the way it’s spelled, write how it sounds ' +
+      '(Siobhan → shiv-AWN).' },
   { id: 'occasion', kind: 'choice', list: 'occasions', other: true, required: true,
     ask: () => 'What’s the occasion?' },
   { id: 'relationship', kind: 'choice', list: 'relationships', other: true, required: true,
@@ -121,6 +123,7 @@ function answerHtml(s) {
     return ['to', 'from'].map(who => `
       <label class="field-label" for="sounds-${who}">${escHtml(answers[who])} sounds like</label>
       <input type="text" id="sounds-${who}" data-key="${who}SoundsLike" maxlength="40"
+        placeholder="Leave empty if it’s said as spelled"
         value="${escHtml(answers[`${who}SoundsLike`] || '')}" />`).join('')
   }
   const opts = options(s)
@@ -133,6 +136,14 @@ function answerHtml(s) {
   return `<div class="choices">${buttons}</div>${other}`
 }
 
+/** The Next button: "Skip" on an optional page left empty, and off until a required one is answered. */
+function nextButton(s) {
+  const empty = [...el('answer').querySelectorAll('input')].every(i => !i.value.trim())
+  const go = s.optional && empty ? 'Skip' : 'Next'
+  el('btn-next').textContent = step === STEPS.length - 1 ? '🎵 Make my song' : go
+  el('btn-next').disabled = !answered(s)
+}
+
 function render() {
   const s = STEPS[step]
   el('error-box').classList.add('hidden')
@@ -141,8 +152,7 @@ function render() {
   el('question').textContent = s.ask(answers)
   el('hint').textContent = s.hint || ''
   el('answer').innerHTML = answerHtml(s)
-  el('btn-next').textContent = step === STEPS.length - 1 ? '🎵 Make my song' : 'Next'
-  el('btn-next').disabled = !answered(s)
+  nextButton(s)
   if (s.kind !== 'choice') el('answer').querySelector('input, textarea').focus()
 }
 
@@ -152,7 +162,7 @@ function onInput(e) {
   answers[key] = e.target.value
   store(ANSWERS_KEY, answers)
   for (const b of el('answer').querySelectorAll('.choice')) b.classList.remove('selected')
-  el('btn-next').disabled = !answered(s)
+  nextButton(s)
 }
 
 function onClick(e) {
