@@ -64,6 +64,18 @@ describe('sending a song as a gift', () => {
     expect(visible('gift-made')).toBe(true)
     expect($('gift-link').value).toBe(`${window.location.origin}/?gift=g1`)
     expect($('gift-open').getAttribute('href')).toBe($('gift-link').value)
+    expect(text('gift-hint')).toContain('someone on your home network')
+  })
+
+  it('gives the public link when Music Maker has a public address', async () => {
+    await giftForm({
+      'POST /api/gifts': reply({ id: 'g1', link: 'https://example.com/music/?gift=g1' }, { status: 201 }),
+    })
+    submit()
+    await flush()
+    expect($('gift-link').value).toBe('https://example.com/music/?gift=g1')
+    expect($('gift-open').getAttribute('href')).toBe('https://example.com/music/?gift=g1')
+    expect(text('gift-hint')).toBe('Send them this link. It opens for anyone who has it, wherever they are; no sign-in is needed.')
   })
 
   it('copies the link, or selects it where there is no clipboard', async () => {

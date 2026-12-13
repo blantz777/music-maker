@@ -9,6 +9,10 @@ let song = null
 let chosen = ''
 
 /** The page's link for a gift. */
+const OPEN_TO_ALL = 'Send them this link. It opens for anyone who has it, wherever they are; no sign-in is needed.'
+const HOME_ONLY = 'Send them this link. It opens for anyone who can reach this Music Maker, so for now that ' +
+  'means someone on your home network.'
+
 export const giftLink = id => new URL(`?gift=${id}`, document.baseURI).href
 
 // ── Making one ───────────────────────────────────────────────────────────────
@@ -60,8 +64,11 @@ async function make(e) {
     })
     const body = await res.json()
     if (!res.ok) throw new Error(body.error)
-    el('gift-link').value = giftLink(body.id)
-    el('gift-open').href = giftLink(body.id)
+    // The server gives the link when Music Maker has a public address; else it is this page's.
+    const link = body.link || giftLink(body.id)
+    el('gift-link').value = link
+    el('gift-open').href = link
+    el('gift-hint').textContent = body.link ? OPEN_TO_ALL : HOME_ONLY
     el('btn-gift-copy').textContent = 'Copy the link'
     el('gift-form').classList.add('hidden')
     el('gift-made').classList.remove('hidden')

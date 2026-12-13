@@ -59,7 +59,9 @@ A finished song has "Send as a gift": a page of its own for the person it is for
 (`/?gift=<id>`). It opens on a card with their name, who it is from and an optional note; "Open
 your gift" then plays the song (cover, player, lyrics), or one of the song's own slideshows when
 one was chosen. The form offers the song's slideshows, or to make one first; a song's slideshow
-has the same button. A gift only points at its song and slideshow (`GiftStore`,
+has the same button. With `music-maker.public-url` set (`https://www.blantz.net/music`), the link
+starts there and opens for anyone, wherever the gift was made; without it the link is the address
+of the page it was made on. A gift only points at its song and slideshow (`GiftStore`,
 `<songs-dir>/gifts/<id>.json`), so it plays for as long as those are kept
 (`music-maker.max-songs`, `music-maker.max-shows`), and its link reaches only those who can reach
 this service.

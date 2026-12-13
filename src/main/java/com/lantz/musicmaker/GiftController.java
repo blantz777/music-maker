@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +32,7 @@ public class GiftController {
   private final GiftStore gifts;
   private final SongStore songs;
   private final ShowStore shows;
+  private final String publicUrl;
   private final Clock clock;
 
   /**
@@ -39,17 +41,28 @@ public class GiftController {
    * @param gifts keeps the gift pages
    * @param songs the songs given
    * @param shows their slideshows
+   * @param publicUrl where Music Maker is reached from outside the home network ({@code
+   *     music-maker.public-url}), which gift links then start with; blank for none
    */
   @Autowired
-  public GiftController(final GiftStore gifts, final SongStore songs, final ShowStore shows) {
-    this(gifts, songs, shows, Clock.systemUTC());
+  public GiftController(
+      final GiftStore gifts,
+      final SongStore songs,
+      final ShowStore shows,
+      @Value("${music-maker.public-url:}") final String publicUrl) {
+    this(gifts, songs, shows, publicUrl, Clock.systemUTC());
   }
 
   GiftController(
-      final GiftStore gifts, final SongStore songs, final ShowStore shows, final Clock clock) {
+      final GiftStore gifts,
+      final SongStore songs,
+      final ShowStore shows,
+      final String publicUrl,
+      final Clock clock) {
     this.gifts = gifts;
     this.songs = songs;
     this.shows = shows;
+    this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
     this.clock = clock;
   }
 
@@ -94,7 +107,12 @@ public class GiftController {
             clean(request.note(), NOTE_MAX),
             clock.instant());
     gifts.save(gift);
-    return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("id", gift.id()));
+    // With a public address the link opens for anyone, wherever the gift was made; without one
+    // the page makes the link from its own address.
+    final Map<String, String> made = new LinkedHashMap<>();
+    made.put("id", gift.id());
+    if (!publicUrl.isEmpty()) made.put("link", publicUrl + "/?gift=" + gift.id());
+    return ResponseEntity.status(HttpStatus.CREATED).body(made);
   }
 
   /**

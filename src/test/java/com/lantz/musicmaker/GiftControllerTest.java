@@ -28,7 +28,7 @@ class GiftControllerTest {
   private final SongStore songs = mock(SongStore.class);
   private final ShowStore shows = mock(ShowStore.class);
   private final GiftController controller =
-      new GiftController(gifts, songs, shows, Clock.fixed(NOW, ZoneOffset.UTC));
+      new GiftController(gifts, songs, shows, " ", Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void setUp() {
@@ -59,6 +59,19 @@ class GiftControllerTest {
     assertThat(gift)
         .isEqualTo(
             new Gift(gift.id(), SONG, SHOW, "Your brother", "Happy birthday!\nLove you", NOW));
+  }
+
+  @Test
+  void withAPublicAddressTheLinkStartsThere() throws Exception {
+    final GiftController open =
+        new GiftController(
+            gifts, songs, shows, " https://example.com/music/ ", Clock.fixed(NOW, ZoneOffset.UTC));
+    final Map<String, String> made =
+        open.create(new GiftController.Request(SONG, null, null, null)).getBody();
+    assertThat(made)
+        .containsExactly(
+            Map.entry("id", saved().id()),
+            Map.entry("link", "https://example.com/music/?gift=" + saved().id()));
   }
 
   @Test
