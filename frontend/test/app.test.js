@@ -306,7 +306,7 @@ describe('making a song', () => {
 })
 
 describe('earlier songs', () => {
-  const LIST = [{ id: 'song-1', title: 'Dana’s <Day>', to: 'Dana', created: '2026-12-04T10:00:00Z' }]
+  const LIST = [{ id: 'song-1', title: 'Dana’s <Day>', to: 'Dana', mine: true, created: '2026-12-04T10:00:00Z' }]
 
   it('lists them on the landing page and opens one', async () => {
     await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply(DONE) })
@@ -404,6 +404,55 @@ describe('earlier songs', () => {
     document.querySelector('#earlier-list .made-rename').click()
     await flush()
     expect(text('error-box')).toContain('couldn’t be renamed')
+  })
+
+  it('offers rename and delete only on the visitor’s own, and says who made the others', async () => {
+    await boot({
+      'GET /api/songs': reply([
+        LIST[0],
+        { id: 'song-2', title: 'Ann’s', to: 'Bo', by: 'Ann <A>', mine: false, created: '2026-12-03T10:00:00Z' },
+      ]),
+    })
+    const rows = document.querySelectorAll('#earlier-list .made-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].querySelectorAll('.made-rename, .made-delete')).toHaveLength(2)
+    expect(rows[1].querySelectorAll('.made-rename, .made-delete')).toHaveLength(0)
+    expect(rows[1].querySelector('.earlier-song').dataset.id).toBe('song-2')
+    expect(rows[0].querySelector('.earlier-sub').textContent).toMatch(/^for Dana · \d/)
+    expect(rows[1].querySelector('.earlier-sub').textContent).toContain('for Bo · by Ann <A> · ')
+  })
+
+  it('says who is asking with a key made once, and the name given', async () => {
+    const { fetchMock } = await boot({ 'GET /api/songs': reply(LIST), 'DELETE /api/songs/song-1': reply(null, { status: 204 }) })
+    const key = localStorage.getItem('musicmaker.maker')
+    expect(key).toMatch(/^[0-9a-f]{32}$/)
+    const listed = calls(fetchMock, 'GET', '/api/songs')[0][1].headers
+    expect(listed).toEqual({ 'X-Maker-Key': key, 'X-Maker-Name': '' })
+    expect($('maker-name').value).toBe('')
+    type('maker-name', ' Zoë B ')
+    expect(localStorage.getItem('musicmaker.makerName')).toBe(' Zoë B ')
+    const button = () => document.querySelector('#earlier-list .made-delete')
+    button().click()
+    button().click()
+    await flush()
+    expect(calls(fetchMock, 'DELETE', '/api/songs/song-1')[0][1].headers)
+      .toEqual({ 'X-Maker-Key': key, 'X-Maker-Name': 'Zo%C3%AB%20B' })
+
+    // The same key and name the next time the page is opened.
+    const again = await boot({ 'GET /api/songs': reply(LIST) })
+    expect($('maker-name').value).toBe(' Zoë B ')
+    expect(calls(again.fetchMock, 'GET', '/api/songs')[0][1].headers['X-Maker-Key']).toBe(key)
+  })
+
+  it('makes do with a key for the visit when the browser keeps nothing', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    const { fetchMock } = await boot({ 'GET /api/songs': reply(LIST), 'GET /api/shows': reply([]) })
+    const key = calls(fetchMock, 'GET', '/api/songs')[0][1].headers['X-Maker-Key']
+    expect(key).toMatch(/^[0-9a-f]{32}$/)
+    expect(calls(fetchMock, 'GET', '/api/shows')[0][1].headers['X-Maker-Key']).toBe(key)
+    expect($('maker-name').value).toBe('')
+    expect(() => type('maker-name', 'Ann')).not.toThrow()
   })
 
   it('says so when one cannot be opened, and does without the list when it fails', async () => {

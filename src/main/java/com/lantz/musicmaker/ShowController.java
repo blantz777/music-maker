@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,6 +45,7 @@ public class ShowController {
   private final ShowStore store;
   private final MusicMakerProperties props;
   private final AudioFetcher fetcher;
+  private final Makers makers;
 
   /**
    * Creates the controller.
@@ -52,12 +54,15 @@ public class ShowController {
    * @param store keeps them
    * @param props how many photos one slideshow takes
    * @param fetcher downloads a recording given as a link
+   * @param makers knows who made each slideshow
    */
   public ShowController(
       final ShowJobs jobs,
       final ShowStore store,
       final MusicMakerProperties props,
-      final AudioFetcher fetcher) {
+      final AudioFetcher fetcher,
+      final Makers makers) {
+    this.makers = makers;
     this.fetcher = fetcher;
     this.jobs = jobs;
     this.store = store;
@@ -113,7 +118,15 @@ public class ShowController {
     for (final MultipartFile photo : given) kept.add(keep(photo));
     final ShowJobs.Request request =
         new ShowJobs.Request(titled(title, name), song, recording, described, kept);
-    return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
+    // A maker keeps only so many: their oldest make room, never someone else's.
+    for (final String old : makers.past(store.list().stream().map(Show::id).toList())) {
+      store.remove(old);
+      jobs.forget(old);
+      makers.forget(old);
+    }
+    final String id = jobs.submit(request);
+    makers.claim(id);
+    return ResponseEntity.accepted().body(Map.of("id", id));
   }
 
   /** As {@link #create(String, String, MultipartFile, String, String, List)}, without a link. */
@@ -132,7 +145,8 @@ public class ShowController {
    *
    * @param id the slideshow's id
    * @param body {@code {"title"}}
-   * @return 204 once renamed; 400 without a title; 404 if there is no such slideshow
+   * @return 204 once renamed; 400 without a title; 403 for someone else's; 404 if there is no such
+   *     slideshow
    * @throws IOException if it can't be written
    */
   @PatchMapping("/{id}")
@@ -141,7 +155,9 @@ public class ShowController {
       throws IOException {
     final String title = clean(body.getOrDefault("title", ""), TITLE_MAX);
     if (title.isEmpty()) return ResponseEntity.badRequest().build();
-    if (!store.rename(id, title)) return ResponseEntity.notFound().build();
+    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    store.rename(id, title);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
   }
@@ -207,6 +223,8 @@ public class ShowController {
                     "title", s.title(),
                     "songId", s.songId(),
                     "slides", s.slides(),
+                    "by", makers.by(s.id()),
+                    "mine", makers.may(s.id()),
                     "created", s.created().toString()))
         .toList();
   }
@@ -215,12 +233,14 @@ public class ShowController {
    * Deletes a kept slideshow, with its pictures, audio and video.
    *
    * @param id the slideshow's id
-   * @return 204 once it is gone; 404 if there is no such slideshow
+   * @return 204 once it is gone; 403 for someone else's; 404 if there is no such slideshow
    */
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> delete(@PathVariable final String id) {
     if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     store.remove(id);
+    makers.forget(id);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
   }

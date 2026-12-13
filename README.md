@@ -8,7 +8,17 @@ question per page, then one press: the lyrics are written, the song is sung, and
 
 The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow" asks
 for a recording, and the songs and slideshows made before are listed below. Back on the first
-question, and on the slideshow pages, returns there. The slideshow form asks one question per page, as the song does: its name, its song (skipped for
+question, and on the slideshow pages, returns there. Everyone who can open the page sees and plays every song and slideshow, but only its maker
+renames or deletes one (`Makers`). There is no sign-in: a browser makes itself a random key, keeps
+it, and sends it with each request (`X-Maker-Key`); what it creates is stamped with the key's hash
+and the name the visitor typed on the landing page (`X-Maker-Name`, shown as "by …"), in
+`~/ai-env/music-maker/makers/<id>.json`. A request that did not come through the reverse proxy (no
+`X-Forwarded-For`) is from the home network and may change anything, including what was made
+before. Each maker keeps their newest `music-maker.max-per-maker` songs and slideshows (10 each);
+`max-songs` and `max-shows` (100) are the limits for everyone together. A key lives in one
+browser: another device, or a browser whose data was cleared, is another maker.
+
+The slideshow form asks one question per page, as the song does: its name, its song (skipped for
 a Music Maker song), its pictures. A slideshow's recording is "My own song" (an uploaded file) or "A song from a link": the
 server downloads a link itself (`audioUrl`; `AudioFetcher`), and because the page is open to
 anyone it only follows `http(s)` links to public addresses, never to this machine or the home

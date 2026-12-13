@@ -21,7 +21,7 @@ const go = () => {
   }
 }
 
-const KEPT = [{ id: 'show-1', title: 'Road trip', slides: 3, created: '2026-12-10T10:00:00Z' }]
+const KEPT = [{ id: 'show-1', title: 'Road trip', slides: 3, mine: true, by: 'Ann', created: '2026-12-10T10:00:00Z' }]
 const posted = fetchMock => calls(fetchMock, 'POST', '/api/shows')[0][1].body
 const at = t => Object.defineProperty($('show-player'), 'currentTime', { value: t, configurable: true })
 const layer = n => $(`show-layer-${n}`)
@@ -460,7 +460,7 @@ describe('kept slideshows', () => {
     expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled()
     expect(visible('panel-home')).toBe(true)
     expect(visible('shows')).toBe(true)
-    expect(document.querySelector('#shows-list .earlier-sub').textContent).toContain('3 pictures · ')
+    expect(document.querySelector('#shows-list .earlier-sub').textContent).toContain('3 pictures · by Ann · ')
     $('shows-list').click() // a click between the rows does nothing
     expect(visible('panel-home')).toBe(true)
   })

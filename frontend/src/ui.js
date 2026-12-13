@@ -26,16 +26,61 @@ export function clock(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+// ── The maker: who this browser is, without a sign-in ──────────────────────────────────────────
+
+const MAKER_KEY = 'musicmaker.maker'
+const MAKER_NAME = 'musicmaker.makerName'
+let ownKey = null
+
 /**
- * A row of the landing page's lists: the button that opens the item, and beside it one that
- * renames it and one that deletes it (see renaming() and deleting()).
+ * This browser's own random key, made once and kept. What the browser makes is stamped with it,
+ * and only the browser holding it may rename or delete that.
  */
-export function row(id, title, sub) {
-  return `<div class="made-row">
-    <button type="button" class="earlier-song" data-id="${escHtml(id)}">
+export function makerKey() {
+  try {
+    const kept = localStorage.getItem(MAKER_KEY)
+    if (kept) return kept
+  } catch { /* a browser that keeps nothing has a key for this visit only */ }
+  ownKey ||= [...crypto.getRandomValues(new Uint8Array(16))]
+    .map(b => b.toString(16).padStart(2, '0')).join('')
+  try { localStorage.setItem(MAKER_KEY, ownKey) } catch { /* as above */ }
+  return ownKey
+}
+
+/** The name shown beside what this browser makes; empty for none. */
+export function makerName() {
+  try { return localStorage.getItem(MAKER_NAME) || '' } catch { return '' }
+}
+
+export function setMakerName(name) {
+  try { localStorage.setItem(MAKER_NAME, name) } catch { /* then it is not shown */ }
+}
+
+/** "by Ann · " for a listed creation whose maker gave a name. */
+export const by = item => item.by ? `by ${item.by} · ` : ''
+
+/** The headers that say who is asking, added to `headers`. */
+export function maker(headers = {}) {
+  return {
+    ...headers,
+    'X-Maker-Key': makerKey(),
+    'X-Maker-Name': encodeURIComponent(makerName().trim()),
+  }
+}
+
+/**
+ * A row of the landing page's lists: the button that opens the item and, when it is the
+ * visitor's own (`mine`), one that renames it and one that deletes it (see renaming() and
+ * deleting()).
+ */
+export function row(id, title, sub, mine) {
+  const open = `<button type="button" class="earlier-song" data-id="${escHtml(id)}">
       <span>${escHtml(title)}</span>
       <span class="earlier-sub">${escHtml(sub)}</span>
-    </button>
+    </button>`
+  if (!mine) return `<div class="made-row">${open}</div>`
+  return `<div class="made-row">
+    ${open}
     <button type="button" class="made-rename" data-tip="Rename" data-id="${escHtml(id)}" data-title="${escHtml(title)}" aria-label="Rename ${escHtml(title)}">✎</button>
     <button type="button" class="made-delete" data-tip="Delete" data-id="${escHtml(id)}" aria-label="Delete ${escHtml(title)}">✕</button>
   </div>`
@@ -62,7 +107,7 @@ export function deleting(list, path, reload) {
     }
     let gone = false
     try {
-      const res = await fetch(api(`${path}/${button.dataset.id}`), { method: 'DELETE' })
+      const res = await fetch(api(`${path}/${button.dataset.id}`), { method: 'DELETE', headers: maker() })
       gone = res.ok || res.status === 404
     } catch { /* said below */ }
     if (!gone) showError('That couldn’t be deleted. Please try again.')
@@ -84,7 +129,7 @@ export function renaming(list, path, reload) {
     try {
       const res = await fetch(api(`${path}/${button.dataset.id}`), {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: maker({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ title }),
       })
       renamed = res.ok

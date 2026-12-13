@@ -2,7 +2,10 @@
 // (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
 // this service's own /api. Slideshows are in show.js.
 
-import { api, busy, clock, deleting, el, escHtml, panel, renaming, rest, row, showError, sleep } from './ui.js'
+import {
+  api, busy, by, clock, deleting, el, escHtml, maker, makerName, panel, renaming, rest, row, setMakerName,
+  showError, sleep,
+} from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
 
@@ -196,7 +199,7 @@ async function make() {
   try {
     const res = await fetch(api('api/songs'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: maker({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(answers),
     })
     const body = await res.json()
@@ -304,11 +307,11 @@ async function openSong(id) {
 async function loadEarlier() {
   let songs = []
   try {
-    const res = await fetch(api('api/songs'))
+    const res = await fetch(api('api/songs'), { headers: maker() })
     if (res.ok) songs = await res.json()
   } catch { /* the list is a nicety */ }
   el('earlier-list').innerHTML = songs.map(s =>
-    row(s.id, s.title, `for ${s.to} · ${new Date(s.created).toLocaleDateString()}`)).join('')
+    row(s.id, s.title, `for ${s.to} · ${by(s)}${new Date(s.created).toLocaleDateString()}`, s.mine)).join('')
   el('earlier').classList.toggle('hidden', !songs.length)
 }
 
@@ -330,6 +333,8 @@ function startOver() {
 export async function start() {
   answers = { ...DEFAULTS, ...load(ANSWERS_KEY) }
   step = 0
+  el('maker-name').value = makerName()
+  el('maker-name').addEventListener('input', e => setMakerName(e.target.value))
   el('step-form').addEventListener('submit', next)
   el('btn-back').addEventListener('click', back)
   el('answer').addEventListener('input', onInput)

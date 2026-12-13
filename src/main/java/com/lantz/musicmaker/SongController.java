@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -25,6 +26,7 @@ public class SongController {
   private final SongJobs jobs;
   private final SongStore store;
   private final CoverJobs covers;
+  private final Makers makers;
 
   /**
    * Creates the controller.
@@ -32,8 +34,11 @@ public class SongController {
    * @param jobs makes songs
    * @param store keeps them
    * @param covers paints their covers
+   * @param makers knows who made each song
    */
-  public SongController(final SongJobs jobs, final SongStore store, final CoverJobs covers) {
+  public SongController(
+      final SongJobs jobs, final SongStore store, final CoverJobs covers, final Makers makers) {
+    this.makers = makers;
     this.jobs = jobs;
     this.store = store;
     this.covers = covers;
@@ -54,12 +59,22 @@ public class SongController {
    *
    * @param request the wizard's answers
    * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing
+   * @throws IOException if the maker's oldest song can't be dropped to make room
    */
   @PostMapping("/songs")
-  public ResponseEntity<Map<String, String>> create(@RequestBody final SongRequest request) {
+  public ResponseEntity<Map<String, String>> create(@RequestBody final SongRequest request)
+      throws IOException {
     final String problem = request.problem();
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
-    return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
+    // A maker keeps only so many: their oldest make room, never someone else's.
+    for (final String old : makers.past(store.list().stream().map(Song::id).toList())) {
+      store.remove(old);
+      jobs.forget(old);
+      makers.forget(old);
+    }
+    final String id = jobs.submit(request);
+    makers.claim(id);
+    return ResponseEntity.accepted().body(Map.of("id", id));
   }
 
   /**
@@ -76,17 +91,20 @@ public class SongController {
   /**
    * The songs made so far.
    *
-   * @return id, title, who it is for and when, newest first
+   * @return id, title, who it is for, who made it, when, and whether the visitor may rename or
+   *     delete it ({@code mine}); newest first
    */
   @GetMapping("/songs")
-  public List<Map<String, String>> songs() {
+  public List<Map<String, Object>> songs() {
     return store.list().stream()
         .map(
             s ->
-                Map.of(
+                Map.<String, Object>of(
                     "id", s.id(),
                     "title", s.title(),
                     "to", s.request().to(),
+                    "by", makers.by(s.id()),
+                    "mine", makers.may(s.id()),
                     "created", s.created().toString()))
         .toList();
   }
@@ -96,7 +114,8 @@ public class SongController {
    *
    * @param id the song's id
    * @param body {@code {"title"}}
-   * @return 204 once renamed; 400 without a title; 404 if there is no such song
+   * @return 204 once renamed; 400 without a title; 403 for someone else's; 404 if there is no such
+   *     song
    * @throws IOException if it can't be written
    */
   @PatchMapping("/songs/{id}")
@@ -106,7 +125,9 @@ public class SongController {
     final String title =
         ShowController.clean(body.getOrDefault("title", ""), ShowController.TITLE_MAX);
     if (title.isEmpty()) return ResponseEntity.badRequest().build();
-    if (!store.rename(id, title)) return ResponseEntity.notFound().build();
+    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    store.rename(id, title);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
   }
@@ -115,12 +136,15 @@ public class SongController {
    * Deletes a kept song, with its audio and cover.
    *
    * @param id the song's id
-   * @return 204 once it is gone; 404 if there is no such song
+   * @return 204 once it is gone; 403 for someone else's; 404 if there is no such song
    * @throws IOException if a file can't be deleted
    */
   @DeleteMapping("/songs/{id}")
   public ResponseEntity<Void> delete(@PathVariable final String id) throws IOException {
-    if (!store.remove(id)) return ResponseEntity.notFound().build();
+    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    store.remove(id);
+    makers.forget(id);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
   }

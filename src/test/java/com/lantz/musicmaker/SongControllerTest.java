@@ -20,7 +20,9 @@ class SongControllerTest {
   private final SongJobs jobs = mock(SongJobs.class);
   private final SongStore store = mock(SongStore.class);
   private final CoverJobs covers = mock(CoverJobs.class);
-  private final SongController controller = new SongController(jobs, store, covers);
+  private final Makers makers = mock(Makers.class);
+  private final SongController controller = new SongController(jobs, store, covers, makers);
+  private final Song kept = new Song("s1", "T", "L", "s", Songs.dana(), NOW);
 
   @Test
   void choicesAreTheCatalog() {
@@ -28,18 +30,38 @@ class SongControllerTest {
   }
 
   @Test
-  void createStartsAJob() {
+  void createStartsAJobAndStampsItWithItsMaker() throws Exception {
     when(jobs.submit(Songs.dana())).thenReturn("id-1");
     final ResponseEntity<Map<String, String>> res = controller.create(Songs.dana());
     assertThat(res.getStatusCode().value()).isEqualTo(202);
     assertThat(res.getBody()).containsEntry("id", "id-1");
+    org.mockito.Mockito.verify(makers).claim("id-1");
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .remove(org.mockito.ArgumentMatchers.any());
   }
 
   @Test
-  void createRefusesASongWithoutAName() {
+  void creatingDropsTheMakersOwnOldestToMakeRoom() throws Exception {
+    final Song newer = new Song("s2", "T2", "L", "s", Songs.dana(), NOW);
+    when(store.list()).thenReturn(List.of(newer, kept));
+    when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
+    when(jobs.submit(Songs.dana())).thenReturn("id-1");
+    controller.create(Songs.dana());
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(store, jobs, makers);
+    order.verify(store).remove("s1");
+    order.verify(jobs).forget("s1");
+    order.verify(makers).forget("s1");
+    order.verify(jobs).submit(Songs.dana());
+    order.verify(makers).claim("id-1");
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).remove("s2");
+  }
+
+  @Test
+  void createRefusesASongWithoutAName() throws Exception {
     final ResponseEntity<Map<String, String>> res = controller.create(Songs.bare("", "Brian"));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
     assertThat(res.getBody()).containsEntry("error", "Please say who the song is for.");
+    org.mockito.Mockito.verifyNoInteractions(makers, jobs);
   }
 
   @Test
@@ -54,18 +76,36 @@ class SongControllerTest {
 
   @Test
   void deletingRemovesTheSongAndItsJobOr404() throws Exception {
-    when(store.remove("s1")).thenReturn(true);
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(store.find("gone")).thenReturn(Optional.empty());
+    // Someone else's: refused, and nothing is touched.
+    assertThat(controller.delete("s1").getStatusCode().value()).isEqualTo(403);
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).remove("s1");
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never()).forget("s1");
+    when(makers.may("s1")).thenReturn(true);
+    when(makers.may("gone")).thenReturn(true);
     assertThat(controller.delete("s1").getStatusCode().value()).isEqualTo(204);
+    org.mockito.Mockito.verify(store).remove("s1");
     org.mockito.Mockito.verify(jobs).forget("s1");
+    org.mockito.Mockito.verify(makers).forget("s1");
     assertThat(controller.delete("gone").getStatusCode().value()).isEqualTo(404);
     org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).forget("gone");
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).remove("gone");
   }
 
   @Test
   void renamingNeedsATitleAndAKeptSong() throws Exception {
-    when(store.rename("s1", "New name")).thenReturn(true);
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(store.find("gone")).thenReturn(Optional.empty());
+    assertThat(controller.rename("s1", Map.of("title", "Mine now")).getStatusCode().value())
+        .isEqualTo(403);
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .rename(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    when(makers.may("s1")).thenReturn(true);
+    when(makers.may("gone")).thenReturn(true);
     assertThat(controller.rename("s1", Map.of("title", " New\nname ")).getStatusCode().value())
         .isEqualTo(204);
+    org.mockito.Mockito.verify(store).rename("s1", "New name");
     org.mockito.Mockito.verify(jobs).forget("s1");
     assertThat(controller.rename("s1", Map.of("title", "")).getStatusCode().value()).isEqualTo(400);
     assertThat(controller.rename("s1", Map.of()).getStatusCode().value()).isEqualTo(400);
@@ -76,10 +116,42 @@ class SongControllerTest {
 
   @Test
   void songsListsWhatWasKept() {
-    when(store.list()).thenReturn(List.of(new Song("id-1", "T", "L", "s", Songs.dana(), NOW)));
+    when(store.list())
+        .thenReturn(
+            List.of(
+                new Song("id-1", "T", "L", "s", Songs.dana(), NOW),
+                new Song("id-2", "U", "L", "s", Songs.dana(), NOW)));
+    when(makers.by("id-1")).thenReturn("Ann");
+    when(makers.by("id-2")).thenReturn("");
+    when(makers.may("id-1")).thenReturn(true);
     assertThat(controller.songs())
         .containsExactly(
-            Map.of("id", "id-1", "title", "T", "to", "Dana", "created", "2026-12-04T10:00:00Z"));
+            Map.of(
+                "id",
+                "id-1",
+                "title",
+                "T",
+                "to",
+                "Dana",
+                "by",
+                "Ann",
+                "mine",
+                true,
+                "created",
+                "2026-12-04T10:00:00Z"),
+            Map.of(
+                "id",
+                "id-2",
+                "title",
+                "U",
+                "to",
+                "Dana",
+                "by",
+                "",
+                "mine",
+                false,
+                "created",
+                "2026-12-04T10:00:00Z"));
   }
 
   @Test

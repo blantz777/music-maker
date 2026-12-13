@@ -77,13 +77,19 @@
         <span class="make-go">Choose the audio →</span>
       </button>
     </div>
+    <div class="maker">
+      <label for="maker-name">Your name</label>
+      <input type="text" id="maker-name" maxlength="40" autocomplete="off"
+        placeholder="Shown beside what you make (optional)" />
+      <span class="maker-note">Everyone can play what is made here; only its maker can rename or delete it.</span>
+    </div>
     <div class="made">
       <div id="earlier" class="hidden">
-        <div class="field-label">Your songs</div>
+        <div class="field-label">Songs</div>
         <div id="earlier-list"></div>
       </div>
       <div id="shows" class="hidden">
-        <div class="field-label">Your slideshows</div>
+        <div class="field-label">Slideshows</div>
         <div id="shows-list"></div>
       </div>
     </div>

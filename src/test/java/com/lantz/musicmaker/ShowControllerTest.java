@@ -32,6 +32,7 @@ class ShowControllerTest {
 
   private final ShowJobs jobs = mock(ShowJobs.class);
   private final AudioFetcher fetcher = mock(AudioFetcher.class);
+  private final Makers makers = mock(Makers.class);
   private ShowStore store;
   private ShowController controller;
 
@@ -39,8 +40,37 @@ class ShowControllerTest {
   void setUp() {
     store = new ShowStore(dir, 3);
     // At most 5 photos.
-    controller = new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher);
+    controller =
+        new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers);
     when(jobs.submit(any())).thenReturn("id-1");
+    when(makers.may(any())).thenReturn(true);
+    when(makers.by(any())).thenReturn("Ann");
+  }
+
+  @Test
+  void onlyItsMakerRenamesOrDeletesASlideshow() throws Exception {
+    keep();
+    when(makers.may(ID)).thenReturn(false);
+    assertThat(controller.rename(ID, Map.of("title", "Mine now")).getStatusCode().value())
+        .isEqualTo(403);
+    assertThat(controller.delete(ID).getStatusCode().value()).isEqualTo(403);
+    assertThat(store.find(ID).orElseThrow().title()).isEqualTo("Dana's \"Day\": 1/2");
+    verify(jobs, never()).forget(any());
+    verify(makers, never()).forget(any());
+    assertThat(controller.shows().get(0)).containsEntry("mine", false).containsEntry("by", "Ann");
+  }
+
+  @Test
+  void creatingStampsTheMakerAndDropsTheirOwnOldest() throws Exception {
+    keep();
+    when(makers.past(List.of(ID))).thenReturn(List.of(ID));
+    controller.create("T", "", file("memo.m4a", 1), "", List.of(file("a.jpg", 3)));
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(jobs, makers);
+    order.verify(jobs).forget(ID);
+    order.verify(makers).forget(ID);
+    order.verify(jobs).submit(any());
+    order.verify(makers).claim("id-1");
+    assertThat(store.find(ID)).isEmpty();
   }
 
   private static MultipartFile file(final String name, final int... content) {
@@ -87,7 +117,7 @@ class ShowControllerTest {
 
     final ShowJobs other = mock(ShowJobs.class);
     when(other.submit(any())).thenReturn("id-2");
-    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
+    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
     verify(other).submit(both.capture());
@@ -103,7 +133,7 @@ class ShowControllerTest {
           try {
             final ShowJobs other = mock(ShowJobs.class);
             when(other.submit(any())).thenReturn("id-3");
-            new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
+            new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
                 ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -154,7 +184,7 @@ class ShowControllerTest {
     when(fetcher.fetch(any(), any()))
         .thenThrow(new AudioFetcher.Refused("That link isn’t on the public internet."));
     final ResponseEntity<Map<String, String>> res =
-        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
+        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
     assertThat(res.getBody()).containsEntry("error", "That link isn’t on the public internet.");
@@ -231,6 +261,7 @@ class ShowControllerTest {
     assertThat(store.find(ID)).isEmpty();
     assertThat(dir.resolve(ID)).doesNotExist();
     org.mockito.Mockito.verify(jobs).forget(ID);
+    verify(makers).forget(ID);
     assertThat(controller.delete(ID).getStatusCode().value()).isEqualTo(404);
     org.mockito.Mockito.verify(jobs, org.mockito.Mockito.times(1)).forget(ID);
   }
@@ -299,6 +330,10 @@ class ShowControllerTest {
                 "",
                 "slides",
                 3,
+                "by",
+                "Ann",
+                "mine",
+                true,
                 "created",
                 "2026-12-11T10:00:00Z"));
   }
