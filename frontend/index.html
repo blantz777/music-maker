@@ -78,10 +78,32 @@
       </button>
     </div>
     <div class="maker">
-      <label for="maker-name">Your name</label>
-      <input type="text" id="maker-name" maxlength="40" autocomplete="off"
-        placeholder="Shown beside what you make (optional)" />
-      <span class="maker-note">Everyone can play what is made here; only its maker can rename or delete it.</span>
+      <h2 class="maker-title">Everything made here is shared</h2>
+      <ul class="maker-points">
+        <li>
+          <strong>Anyone who opens this page can see and play it.</strong>
+          Your songs and slideshows are listed below with everyone else's, with the names, stories
+          and photos you put in them. Leave out anything you wouldn't want others to hear or see.
+        </li>
+        <li>
+          <strong>Only you can rename or delete yours.</strong>
+          There is no account or password: this browser remembers what you made, so use the same
+          browser on the same device to change it.
+        </li>
+        <li>
+          <strong>Your newest 10 songs and 10 slideshows are kept.</strong>
+          Making another replaces your oldest. Save a song or a video you want to keep.
+        </li>
+      </ul>
+      <div class="maker-name">
+        <label for="maker-name">Your name</label>
+        <input type="text" id="maker-name" maxlength="40" autocomplete="off"
+          placeholder="Optional: shown as “by …” beside what you make" />
+      </div>
+    </div>
+    <div class="made-head">
+      <h2 class="made-title">Made here</h2>
+      <span class="made-sub">By everyone. Press one to play it.</span>
     </div>
     <div class="made">
       <div id="earlier" class="hidden">
