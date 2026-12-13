@@ -18,7 +18,7 @@
   <div class="header-icon">🎵</div>
   <div>
     <div class="header-title">Music Maker</div>
-    <div class="header-sub">A song for someone, from a few questions</div>
+    <div class="header-sub">Songs and slideshows, made for someone</div>
   </div>
 </div>
 
@@ -30,11 +30,69 @@
     <div class="gift-note" id="gift-banner-note"></div>
   </div>
 
+  <div id="error-box" class="error-box hidden"></div>
+
+  <!-- ── The landing page: what to make, and what was made before ── -->
+  <div id="panel-home">
+    <div class="hero">
+      <svg class="hero-art" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true">
+        <path class="wave wave-back" d="M0 70 C 60 20, 110 110, 170 62 S 280 18, 340 66 S 450 112, 510 58 S 580 40, 600 62 V120 H0 Z" />
+        <path class="wave wave-front" d="M0 86 C 70 50, 120 118, 190 82 S 300 44, 360 88 S 470 118, 530 80 S 585 70, 600 84 V120 H0 Z" />
+      </svg>
+      <div class="hero-kicker">Music Maker</div>
+      <h1 class="hero-title">Make something for someone</h1>
+      <p class="hero-sub">
+        A song written about them, or a slideshow set to music. Answer a few questions and it is
+        ready in minutes.
+      </p>
+    </div>
+    <div class="makes">
+      <button type="button" class="make make-song" id="btn-home-song">
+        <span class="make-art">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="46" class="disc" />
+            <circle cx="60" cy="60" r="30" class="groove" />
+            <circle cx="60" cy="60" r="38" class="groove" />
+            <circle cx="60" cy="60" r="15" class="label" />
+            <circle cx="60" cy="60" r="3" class="hole" />
+            <path class="note" d="M88 18 v34 a9 7 0 1 1 -5 -6 V26 l-18 5 v27 a9 7 0 1 1 -5 -6 V22 z" />
+          </svg>
+        </span>
+        <span class="make-title">Create a song</span>
+        <span class="make-text">Their name, the occasion, a few stories. We write the lyrics and sing it.</span>
+        <span class="make-go">Start the questions →</span>
+      </button>
+      <button type="button" class="make make-show" id="btn-any-audio">
+        <span class="make-art">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <rect x="22" y="30" width="62" height="46" rx="5" class="photo photo-back" transform="rotate(-9 53 53)" />
+            <rect x="34" y="36" width="62" height="46" rx="5" class="photo photo-mid" transform="rotate(6 65 59)" />
+            <rect x="28" y="40" width="64" height="48" rx="5" class="photo photo-front" />
+            <path class="hills" d="M32 84 l16 -20 l12 13 l10 -9 l18 16 z" />
+            <circle cx="78" cy="54" r="6" class="sun" />
+          </svg>
+        </span>
+        <span class="make-title">Create a slideshow</span>
+        <span class="make-text">Your photos, or pictures painted from the words, set to a song or any recording.</span>
+        <span class="make-go">Choose the audio →</span>
+      </button>
+    </div>
+    <div class="made">
+      <div id="earlier" class="hidden">
+        <div class="field-label">Your songs</div>
+        <div id="earlier-list"></div>
+      </div>
+      <div id="shows" class="hidden">
+        <div class="field-label">Your slideshows</div>
+        <div id="shows-list"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ── The questions, one per page ── -->
-  <div id="panel-wizard">
+  <div id="panel-wizard" class="hidden">
     <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
     <div class="step-count" id="step-count"></div>
-    <div id="error-box" class="error-box hidden"></div>
     <form id="step-form" autocomplete="off">
       <h1 class="question" id="question"></h1>
       <div class="hint" id="hint"></div>
@@ -44,17 +102,6 @@
         <button type="submit" class="btn" id="btn-next">Next</button>
       </div>
     </form>
-    <div id="earlier" class="hidden">
-      <div class="field-label">Earlier songs</div>
-      <div id="earlier-list"></div>
-    </div>
-    <div id="shows">
-      <div class="field-label">Slideshows</div>
-      <div id="shows-list"></div>
-      <button type="button" class="btn-outline" id="btn-any-audio">
-        Make a slideshow for any audio file
-      </button>
-    </div>
   </div>
 
   <!-- ── Working ── -->

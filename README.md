@@ -4,6 +4,10 @@ A page that asks a few questions about someone (who the song is for and from, th
 you met, what you think of when you think of them, a music style) and makes them a song. One
 question per page, then one press: the lyrics are written, the song is sung, and the page plays it.
 
+The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow" asks
+for a recording, and the songs and slideshows made before are listed below. Back on the first
+question, and on the slideshow pages, returns there.
+
 ```
 browser ── POST /api/songs {answers} ──► music-maker :8085
    1. lyrics: router /v1/messages, model "brainiac" (stays on the LAN)   ~20 s

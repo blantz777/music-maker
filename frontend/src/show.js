@@ -306,11 +306,12 @@ async function loadShows() {
       <span>${escHtml(s.title)}</span>
       <span class="earlier-sub">${s.slides} pictures · ${escHtml(new Date(s.created).toLocaleDateString())}</span>
     </button>`).join('')
+  el('shows').classList.toggle('hidden', !shows.length)
 }
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
-/** Wires the slideshow pages; `home` shows the song wizard's first page. */
+/** Wires the slideshow pages; `home` shows the landing page. */
 export async function startShows(given) {
   hooks = given
   source = null

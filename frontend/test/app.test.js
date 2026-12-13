@@ -31,14 +31,31 @@ describe('helpers', () => {
 })
 
 describe('the questions', () => {
-  it('asks one question per page, with Back hidden on the first', async () => {
+  it('starts on the landing page, which offers a song or a slideshow', async () => {
+    await boot()
+    expect(visible('panel-home')).toBe(true)
+    expect(visible('panel-wizard')).toBe(false)
+    expect(visible('earlier')).toBe(false)
+    expect(visible('shows')).toBe(false)
+    $('btn-any-audio').click()
+    expect(visible('panel-showform')).toBe(true)
+    $('btn-show-back').click()
+    expect(visible('panel-home')).toBe(true)
+    $('btn-home-song').click()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(false)
+  })
+
+  it('asks one question per page, and Back on the first goes to the landing page', async () => {
     const { app } = await boot()
+    $('btn-home-song').click()
     expect(text('question')).toBe('Who is the song for?')
     expect(text('step-count')).toBe(`Question 1 of ${app.STEPS.length}`)
-    expect(visible('btn-back')).toBe(false)
     expect($('btn-next').disabled).toBe(true)
     expect(document.activeElement).toBe($('input'))
-    expect(visible('earlier')).toBe(false)
+    $('btn-back').click()
+    expect(visible('panel-home')).toBe(true)
+    expect(visible('panel-wizard')).toBe(false)
   })
 
   it('needs a name before Next, keeps answers, and goes back', async () => {
@@ -291,16 +308,13 @@ describe('making a song', () => {
 describe('earlier songs', () => {
   const LIST = [{ id: 'song-1', title: 'Dana’s <Day>', to: 'Dana', created: '2026-12-04T10:00:00Z' }]
 
-  it('lists them on the first page only and opens one', async () => {
+  it('lists them on the landing page and opens one', async () => {
     await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply(DONE) })
     expect(visible('earlier')).toBe(true)
     expect(document.querySelector('.earlier-song span').textContent).toBe('Dana’s <Day>')
     expect(document.querySelector('.earlier-sub').textContent).toContain('for Dana')
-    type('input', 'Dana')
-    next()
-    expect(visible('earlier')).toBe(false)
-    $('btn-back').click()
     $('earlier-list').click() // between the songs: nothing
+    expect(visible('panel-home')).toBe(true)
     document.querySelector('.earlier-song span').click()
     await flush()
     expect(visible('panel-song')).toBe(true)
@@ -319,7 +333,7 @@ describe('earlier songs', () => {
     expect(visible('earlier')).toBe(false)
   })
 
-  it('stays hidden after a song finishes on a later page', async () => {
+  it('lists a song once it has finished', async () => {
     saveAnswers()
     const { app } = await boot({
       'POST /api/songs': reply({ id: 'song-1' }),
@@ -330,7 +344,7 @@ describe('earlier songs', () => {
     next()
     await flush()
     expect(document.querySelectorAll('.earlier-song')).toHaveLength(1)
-    expect(visible('earlier')).toBe(false)
+    expect(visible('earlier')).toBe(true)
   })
 
   it('knows the test choices', () => {

@@ -138,11 +138,8 @@ function render() {
   el('question').textContent = s.ask(answers)
   el('hint').textContent = s.hint || ''
   el('answer').innerHTML = answerHtml(s)
-  el('btn-back').classList.toggle('hidden', step === 0)
   el('btn-next').textContent = step === STEPS.length - 1 ? '🎵 Make my song' : 'Next'
   el('btn-next').disabled = !answered(s)
-  el('earlier').classList.toggle('hidden', step !== 0 || !el('earlier-list').children.length)
-  el('shows').classList.toggle('hidden', step !== 0)
   if (s.kind !== 'choice') el('answer').querySelector('input, textarea').focus()
 }
 
@@ -176,7 +173,14 @@ function next(e) {
 }
 
 function back() {
+  if (step === 0) return home()
   turnTo(step - 1)
+}
+
+/** The landing page: what to make, and what was made before. */
+function home() {
+  coverRun++
+  panel('home')
 }
 
 function turnTo(page) {
@@ -308,7 +312,7 @@ async function loadEarlier() {
       <span>${escHtml(s.title)}</span>
       <span class="earlier-sub">for ${escHtml(s.to)} · ${escHtml(new Date(s.created).toLocaleDateString())}</span>
     </button>`).join('')
-  el('earlier').classList.toggle('hidden', step !== 0 || !songs.length)
+  el('earlier').classList.toggle('hidden', !songs.length)
 }
 
 function wizard(at) {
@@ -351,7 +355,8 @@ export async function start() {
     newShow: song => openShowForm(song),
     back: song => openSong(song.id),
   })
-  const shows = startShows({ home: () => wizard(0), gift: openGiftForm })
+  el('btn-home-song').addEventListener('click', () => wizard(0))
+  const shows = startShows({ home, gift: openGiftForm })
   // A gift's link: the page is the gift, not the wizard.
   const gift = new URLSearchParams(window.location.search).get('gift')
   if (gift) return openGift(gift)

@@ -301,7 +301,7 @@ describe('when a slideshow can’t be made', () => {
     $('btn-show-back').click()
     hold(reply(SHOW))
     await flush()
-    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
     expect(visible('panel-show')).toBe(false)
   })
 })
@@ -326,7 +326,7 @@ describe('coming back', () => {
       'POST /api/shows': reply({ id: 'show-1' }),
       'GET /api/shows/show-1': reply(SHOW),
     })
-    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
     vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full') })
     $('btn-any-audio').click()
     choose('show-audio', 'memo.m4a')
@@ -339,27 +339,24 @@ describe('coming back', () => {
 })
 
 describe('kept slideshows', () => {
-  it('are listed on the first page only, and open', async () => {
+  it('are listed on the landing page, and open', async () => {
     await openKept()
     expect(visible('panel-show')).toBe(true)
     expect(text('show-title-text')).toBe('Road trip')
     $('btn-show-home').click()
     expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled()
-    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
     expect(visible('shows')).toBe(true)
     expect(document.querySelector('#shows-list .earlier-sub').textContent).toContain('3 pictures · ')
     $('shows-list').click() // a click between the rows does nothing
-    expect(visible('panel-wizard')).toBe(true)
-    type('input', 'Dana')
-    $('step-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    expect(visible('shows')).toBe(false)
+    expect(visible('panel-home')).toBe(true)
   })
 
   it('stay on the start page when one can’t be opened or the list fails', async () => {
     await openKept({ 'GET /api/shows/show-1': reply({}, { status: 404 }) })
-    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
     await openKept({ 'GET /api/shows/show-1': reply({ ...SHOW, stage: 'PICTURES' }) })
-    expect(visible('panel-wizard')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
 
     await boot({ 'GET /api/shows': new Error('offline') })
     expect($('shows-list').children).toHaveLength(0)
