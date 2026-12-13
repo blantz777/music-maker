@@ -31,6 +31,7 @@ class ShowControllerTest {
   @TempDir Path dir;
 
   private final ShowJobs jobs = mock(ShowJobs.class);
+  private final AudioFetcher fetcher = mock(AudioFetcher.class);
   private ShowStore store;
   private ShowController controller;
 
@@ -38,7 +39,7 @@ class ShowControllerTest {
   void setUp() {
     store = new ShowStore(dir, 3);
     // At most 5 photos.
-    controller = new ShowController(jobs, store, Songs.props("l", "m", dir.toString()));
+    controller = new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher);
     when(jobs.submit(any())).thenReturn("id-1");
   }
 
@@ -86,7 +87,7 @@ class ShowControllerTest {
 
     final ShowJobs other = mock(ShowJobs.class);
     when(other.submit(any())).thenReturn("id-2");
-    new ShowController(other, store, Songs.props("l", "m", dir.toString()))
+    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
     verify(other).submit(both.capture());
@@ -102,7 +103,7 @@ class ShowControllerTest {
           try {
             final ShowJobs other = mock(ShowJobs.class);
             when(other.submit(any())).thenReturn("id-3");
-            new ShowController(other, store, Songs.props("l", "m", dir.toString()))
+            new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
                 ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -123,6 +124,59 @@ class ShowControllerTest {
     when(nameless.getOriginalFilename()).thenReturn(null);
     controller.create("", "", nameless, "", null);
     assertThat(submitted().title()).isEmpty();
+  }
+
+  @Test
+  void aLinkIsDownloadedAndNamesTheSlideshow() throws Exception {
+    when(fetcher.fetch(any(), any()))
+        .thenAnswer(
+            call -> {
+              Files.write(call.<Path>getArgument(1), new byte[] {7, 8});
+              return java.net.URI.create("https://cdn.example.com/a/Our_song.mp3?x=1");
+            });
+    final ResponseEntity<Map<String, String>> res =
+        controller.create("", ID, null, " https://example.com/s ", "", null);
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    verify(fetcher).fetch(org.mockito.ArgumentMatchers.eq("https://example.com/s"), any());
+    final ShowJobs.Request request = submitted();
+    assertThat(request.title()).isEqualTo("Our song");
+    assertThat(request.songId()).isEmpty();
+    assertThat(Files.readAllBytes(request.audio())).containsExactly(7, 8);
+  }
+
+  @Test
+  void anUploadWinsOverALinkAndARefusedLinkIsSaid() throws Exception {
+    controller.create("T", "", file("memo.m4a", 1), "https://example.com/s.mp3", "", null);
+    verify(fetcher, never()).fetch(any(), any());
+    assertThat(Files.readAllBytes(submitted().audio())).containsExactly(1);
+
+    final ShowJobs other = mock(ShowJobs.class);
+    when(fetcher.fetch(any(), any()))
+        .thenThrow(new AudioFetcher.Refused("That link isn’t on the public internet."));
+    final ResponseEntity<Map<String, String>> res =
+        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher)
+            .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
+    assertThat(res.getStatusCode().value()).isEqualTo(400);
+    assertThat(res.getBody()).containsEntry("error", "That link isn’t on the public internet.");
+    verify(other, never()).submit(any());
+    try (java.util.stream.Stream<Path> left = Files.list(dir.resolve("tmp"))) {
+      assertThat(left.filter(p -> !Files.isDirectory(p)).count()).isEqualTo(1); // the upload above
+    }
+  }
+
+  @Test
+  void renamingNeedsATitleAndAKeptSlideshow() throws Exception {
+    keep();
+    assertThat(controller.rename(ID, Map.of("title", "  New\tname ")).getStatusCode().value())
+        .isEqualTo(204);
+    assertThat(store.find(ID).orElseThrow().title()).isEqualTo("New name");
+    verify(jobs).forget(ID);
+    assertThat(controller.rename(ID, Map.of("title", " ")).getStatusCode().value()).isEqualTo(400);
+    assertThat(controller.rename(ID, Map.of()).getStatusCode().value()).isEqualTo(400);
+    store.remove(ID);
+    assertThat(controller.rename(ID, Map.of("title", "x")).getStatusCode().value()).isEqualTo(404);
+    verify(jobs, org.mockito.Mockito.times(1)).forget(ID);
+    assertThat(store.find(ID)).isEmpty();
   }
 
   @Test

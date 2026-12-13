@@ -95,6 +95,26 @@ public class ShowStore {
   }
 
   /**
+   * Gives a kept slideshow another title.
+   *
+   * @param id the slideshow's id
+   * @param title the new title
+   * @return false if there is no such slideshow
+   * @throws IOException if it can't be written
+   */
+  public boolean rename(final String id, final String title) throws IOException {
+    final Optional<Show> show = find(id);
+    if (show.isEmpty()) return false;
+    final Show s = show.get();
+    Files.write(
+        folder(id).resolve(JSON),
+        mapper.writeValueAsBytes(
+            new Show(
+                s.id(), title, s.songId(), s.seconds(), s.slides(), s.painted(), s.created())));
+    return true;
+  }
+
+  /**
    * Removes a slideshow's folder and everything in it.
    *
    * @param id the slideshow's id

@@ -85,6 +85,26 @@ class ShowStoreTest {
   }
 
   @Test
+  void renamingChangesOnlyTheTitle() throws Exception {
+    final ShowStore store = new ShowStore(dir, 3);
+    keep(store, 1);
+    assertThat(store.rename(id(1), "Renamed")).isTrue();
+    final Show was = show(1);
+    assertThat(store.find(id(1)))
+        .contains(
+            new Show(
+                was.id(),
+                "Renamed",
+                was.songId(),
+                was.seconds(),
+                was.slides(),
+                was.painted(),
+                was.created()));
+    assertThat(store.rename(id(2), "x")).isFalse();
+    assertThat(store.find(id(2))).isEmpty();
+  }
+
+  @Test
   void removingTakesTheFolderAndAMissingOneIsFine() throws Exception {
     final ShowStore store = new ShowStore(dir, 3);
     keep(store, 1);

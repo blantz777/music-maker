@@ -366,6 +366,44 @@ describe('earlier songs', () => {
     expect(visible('earlier')).toBe(false)
   })
 
+  it('renames one, and leaves it alone without a new name', async () => {
+    const ask = vi.spyOn(window, 'prompt')
+    const { fetchMock } = await boot({
+      'GET /api/songs': [reply(LIST), reply([{ ...LIST[0], title: 'For Dana' }])],
+      'PATCH /api/songs/song-1': reply(null, { status: 204 }),
+    })
+    const button = () => document.querySelector('#earlier-list .made-rename')
+    expect(button().getAttribute('aria-label')).toBe('Rename Dana’s <Day>')
+    for (const answer of [null, '  ', 'Dana’s <Day>']) {
+      ask.mockReturnValue(answer)
+      button().click()
+      await flush()
+    }
+    expect(calls(fetchMock, 'PATCH', '/api/songs/song-1')).toHaveLength(0)
+    ask.mockReturnValue('For Dana')
+    button().click()
+    await flush()
+    const sent = calls(fetchMock, 'PATCH', '/api/songs/song-1')
+    expect(sent).toHaveLength(1)
+    expect(sent[0][1].headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(sent[0][1].body)).toEqual({ title: 'For Dana' })
+    expect(document.querySelector('.earlier-song span').textContent).toBe('For Dana')
+    expect(visible('error-box')).toBe(false)
+    expect(visible('panel-home')).toBe(true)
+  })
+
+  it('says so when one can’t be renamed', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('For Dana')
+    await boot({ 'GET /api/songs': reply(LIST), 'PATCH /api/songs/song-1': reply({}, { status: 404 }) })
+    document.querySelector('#earlier-list .made-rename').click()
+    await flush()
+    expect(text('error-box')).toContain('couldn’t be renamed')
+    await boot({ 'GET /api/songs': reply(LIST), 'PATCH /api/songs/song-1': new Error('offline') })
+    document.querySelector('#earlier-list .made-rename').click()
+    await flush()
+    expect(text('error-box')).toContain('couldn’t be renamed')
+  })
+
   it('says so when one cannot be opened, and does without the list when it fails', async () => {
     await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply({}, { status: 404 }) })
     document.querySelector('.earlier-song').click()

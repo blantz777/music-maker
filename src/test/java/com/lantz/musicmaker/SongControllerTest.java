@@ -62,6 +62,19 @@ class SongControllerTest {
   }
 
   @Test
+  void renamingNeedsATitleAndAKeptSong() throws Exception {
+    when(store.rename("s1", "New name")).thenReturn(true);
+    assertThat(controller.rename("s1", Map.of("title", " New\nname ")).getStatusCode().value())
+        .isEqualTo(204);
+    org.mockito.Mockito.verify(jobs).forget("s1");
+    assertThat(controller.rename("s1", Map.of("title", "")).getStatusCode().value()).isEqualTo(400);
+    assertThat(controller.rename("s1", Map.of()).getStatusCode().value()).isEqualTo(400);
+    assertThat(controller.rename("gone", Map.of("title", "x")).getStatusCode().value())
+        .isEqualTo(404);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).forget("gone");
+  }
+
+  @Test
   void songsListsWhatWasKept() {
     when(store.list()).thenReturn(List.of(new Song("id-1", "T", "L", "s", Songs.dana(), NOW)));
     assertThat(controller.songs())

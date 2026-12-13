@@ -212,7 +212,7 @@ describe('a slideshow of painted pictures', () => {
     $('btn-song-show').click()
     expect(text('show-source')).toBe('For the song “Dana’s Day”.')
     expect($('show-title').value).toBe('Dana’s Day')
-    expect(visible('show-audio-field')).toBe(false)
+    expect(visible('show-song-field')).toBe(false)
     expect($('btn-show-make').disabled).toBe(true)
     $('show-mode-paint').click()
     expect(visible('show-about-field')).toBe(true)
@@ -226,6 +226,44 @@ describe('a slideshow of painted pictures', () => {
     expect(form.get('about')).toBe('She has short blond hair')
     expect(form.has('audio')).toBe(false)
     expect(visible('panel-show')).toBe(true)
+  })
+})
+
+describe('a slideshow for a song from a link', () => {
+  it('sends the link in place of a file, and goes back to a file', async () => {
+    const { fetchMock } = await boot({
+      'POST /api/shows': reply({ id: 'show-1' }, { status: 202 }),
+      'GET /api/shows/show-1': reply(SHOW),
+    })
+    $('btn-any-audio').click()
+    expect(visible('show-song-field')).toBe(true)
+    expect($('show-from-file').classList.contains('selected')).toBe(true)
+    expect(visible('show-link-field')).toBe(false)
+    $('show-from-link').click()
+    expect($('show-from-link').classList.contains('selected')).toBe(true)
+    expect($('show-from-file').classList.contains('selected')).toBe(false)
+    expect(visible('show-link-field')).toBe(true)
+    expect(visible('show-audio-field')).toBe(false)
+    choose('show-photos', 'a.jpg')
+    expect($('btn-show-make').disabled).toBe(true)
+    type('show-link', '   ')
+    expect($('btn-show-make').disabled).toBe(true)
+    type('show-link', ' https://example.com/our-song.mp3 ')
+    expect($('btn-show-make').disabled).toBe(false)
+    $('show-from-file').click()
+    expect(visible('show-audio-field')).toBe(true)
+    expect($('btn-show-make').disabled).toBe(true)
+    $('show-from-link').click()
+    $('show-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+    const form = posted(fetchMock)
+    expect(form.get('audioUrl')).toBe('https://example.com/our-song.mp3')
+    expect(form.has('audio')).toBe(false)
+    expect(form.has('songId')).toBe(false)
+    expect(visible('panel-show')).toBe(true)
+    $('btn-show-home').click()
+    $('btn-any-audio').click()
+    expect($('show-from-file').classList.contains('selected')).toBe(true)
   })
 })
 
@@ -364,6 +402,20 @@ describe('kept slideshows', () => {
     expect(calls(fetchMock, 'DELETE', '/api/shows/show-1')).toHaveLength(1)
     expect($('shows-list').children).toHaveLength(0)
     expect(visible('shows')).toBe(false)
+  })
+
+  it('are renamed', async () => {
+    const ask = vi.spyOn(window, 'prompt').mockReturnValue(' Desert drive ')
+    const { fetchMock } = await boot({
+      'GET /api/shows': [reply(KEPT), reply([{ ...KEPT[0], title: 'Desert drive' }])],
+      'PATCH /api/shows/show-1': reply(null, { status: 204 }),
+    })
+    document.querySelector('#shows-list .made-rename').click()
+    await flush()
+    expect(ask).toHaveBeenCalledWith('New name', 'Road trip')
+    expect(JSON.parse(calls(fetchMock, 'PATCH', '/api/shows/show-1')[0][1].body)).toEqual({ title: 'Desert drive' })
+    expect(document.querySelector('#shows-list .earlier-song span').textContent).toBe('Desert drive')
+    expect(visible('panel-home')).toBe(true)
   })
 
   it('stay on the start page when one can’t be opened or the list fails', async () => {

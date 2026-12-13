@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -88,6 +89,26 @@ public class SongController {
                     "to", s.request().to(),
                     "created", s.created().toString()))
         .toList();
+  }
+
+  /**
+   * Renames a kept song.
+   *
+   * @param id the song's id
+   * @param body {@code {"title"}}
+   * @return 204 once renamed; 400 without a title; 404 if there is no such song
+   * @throws IOException if it can't be written
+   */
+  @PatchMapping("/songs/{id}")
+  public ResponseEntity<Void> rename(
+      @PathVariable final String id, @RequestBody final Map<String, String> body)
+      throws IOException {
+    final String title =
+        ShowController.clean(body.getOrDefault("title", ""), ShowController.TITLE_MAX);
+    if (title.isEmpty()) return ResponseEntity.badRequest().build();
+    if (!store.rename(id, title)) return ResponseEntity.notFound().build();
+    jobs.forget(id);
+    return ResponseEntity.noContent().build();
   }
 
   /**

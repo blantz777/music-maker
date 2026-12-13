@@ -99,6 +99,19 @@ class SongStoreTest {
   }
 
   @Test
+  void renamingChangesOnlyTheTitle() throws IOException {
+    final SongStore store = new SongStore(tmp, 5);
+    final Song one = song(ID1, "One", "2026-12-01T10:00:00Z");
+    store.save(one, new byte[] {1});
+    assertThat(store.rename(ID1, "Uno")).isTrue();
+    assertThat(store.find(ID1))
+        .contains(new Song(ID1, "Uno", one.lyrics(), one.style(), one.request(), one.created()));
+    assertThat(store.audio(ID1)).isPresent();
+    assertThat(store.rename(ID2, "x")).isFalse();
+    assertThat(store.find(ID2)).isEmpty();
+  }
+
+  @Test
   void aCoverIsKeptBesideItsSongAndGoesWithIt() throws IOException {
     final SongStore store = new SongStore(tmp, 1);
     store.save(song(ID1, "Older", "2026-12-01T10:00:00Z"), new byte[] {1});

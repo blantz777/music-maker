@@ -74,6 +74,25 @@ public class SongStore {
   }
 
   /**
+   * Gives a kept song another title.
+   *
+   * @param id the song's id
+   * @param title the new title
+   * @return false if there is no such song
+   * @throws IOException if it can't be written
+   */
+  public boolean rename(final String id, final String title) throws IOException {
+    final Optional<Song> song = find(id);
+    if (song.isEmpty()) return false;
+    final Song s = song.get();
+    Files.write(
+        dir.resolve(id + ".json"),
+        mapper.writeValueAsBytes(
+            new Song(s.id(), title, s.lyrics(), s.style(), s.request(), s.created())));
+    return true;
+  }
+
+  /**
    * Removes a kept song with its audio and cover.
    *
    * @param id the song's id

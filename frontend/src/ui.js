@@ -28,7 +28,7 @@ export function clock(seconds) {
 
 /**
  * A row of the landing page's lists: the button that opens the item, and beside it one that
- * deletes it (see deleting()).
+ * renames it and one that deletes it (see renaming() and deleting()).
  */
 export function row(id, title, sub) {
   return `<div class="made-row">
@@ -36,6 +36,7 @@ export function row(id, title, sub) {
       <span>${escHtml(title)}</span>
       <span class="earlier-sub">${escHtml(sub)}</span>
     </button>
+    <button type="button" class="made-rename" data-id="${escHtml(id)}" data-title="${escHtml(title)}" aria-label="Rename ${escHtml(title)}">✎</button>
     <button type="button" class="made-delete" data-id="${escHtml(id)}" aria-label="Delete ${escHtml(title)}">✕</button>
   </div>`
 }
@@ -65,6 +66,30 @@ export function deleting(list, path, reload) {
       gone = res.ok || res.status === 404
     } catch { /* said below */ }
     if (!gone) showError('That couldn’t be deleted. Please try again.')
+    await reload()
+  })
+}
+
+/**
+ * Wires a list's rename buttons: asks for the new name, sends it to `path`/<id> and calls
+ * `reload`. Cancelling, an empty name or the same name changes nothing.
+ */
+export function renaming(list, path, reload) {
+  list.addEventListener('click', async e => {
+    const button = e.target.closest('.made-rename')
+    if (!button) return
+    const title = (window.prompt('New name', button.dataset.title) || '').trim()
+    if (!title || title === button.dataset.title) return
+    let renamed = false
+    try {
+      const res = await fetch(api(`${path}/${button.dataset.id}`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      })
+      renamed = res.ok
+    } catch { /* said below */ }
+    if (!renamed) showError('That couldn’t be renamed. Please try again.')
     await reload()
   })
 }

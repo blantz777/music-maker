@@ -2,7 +2,7 @@
 // (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
 // this service's own /api. Slideshows are in show.js.
 
-import { api, busy, clock, deleting, el, escHtml, panel, rest, row, showError, sleep } from './ui.js'
+import { api, busy, clock, deleting, el, escHtml, panel, renaming, rest, row, showError, sleep } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
 
@@ -358,6 +358,7 @@ export async function start() {
   const gift = new URLSearchParams(window.location.search).get('gift')
   if (gift) return openGift(gift)
   deleting(el('earlier-list'), 'api/songs', loadEarlier)
+  renaming(el('earlier-list'), 'api/songs', loadEarlier)
   el('earlier-list').addEventListener('click', e => {
     const song = e.target.closest('.earlier-song')
     if (song) openSong(song.dataset.id)

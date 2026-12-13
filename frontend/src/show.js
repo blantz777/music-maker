@@ -2,7 +2,7 @@
 // recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
 
-import { api, busy, deleting, el, escHtml, panel, rest, row, sleep } from './ui.js'
+import { api, busy, deleting, el, escHtml, panel, renaming, rest, row, sleep } from './ui.js'
 
 export const PENDING_SHOW_KEY = 'musicmaker.pendingShow'
 // Polling: every 3 s; give up after 10 failed polls in a row.
@@ -17,6 +17,8 @@ const NOTE = 'It’s fine to leave this page; come back and the slideshow will b
 let hooks = { home: () => {} }
 let source = null
 let mode = 'photos'
+// Where an uploaded slideshow's recording comes from: a 'file', or a 'link' the server downloads.
+let from = 'file'
 let run = 0
 let current = null
 let animation = null
@@ -97,7 +99,8 @@ const FROM = 'from the words heard in the recording, and from what you ask for'
 
 /** Whether the form holds enough to make a slideshow. */
 function ready() {
-  if (!source && !el('show-audio').files.length) return false
+  if (!source && from === 'file' && !el('show-audio').files.length) return false
+  if (!source && from === 'link' && !el('show-link').value.trim()) return false
   if (mode === 'photos') return el('show-photos').files.length > 0
   return true
 }
@@ -106,7 +109,11 @@ function renderForm() {
   el('show-source').textContent = source
     ? `For the song “${source.title}”.`
     : 'For any recording: a song, a voice memo, a speech.'
-  el('show-audio-field').classList.toggle('hidden', Boolean(source))
+  el('show-song-field').classList.toggle('hidden', Boolean(source))
+  el('show-from-file').classList.toggle('selected', from === 'file')
+  el('show-from-link').classList.toggle('selected', from === 'link')
+  el('show-audio-field').classList.toggle('hidden', from !== 'file')
+  el('show-link-field').classList.toggle('hidden', from !== 'link')
   el('show-mode-photos').classList.toggle('selected', mode === 'photos')
   el('show-mode-paint').classList.toggle('selected', mode === 'paint')
   el('show-photos-field').classList.toggle('hidden', mode !== 'photos')
@@ -123,6 +130,7 @@ export function openShowForm(song) {
   leave()
   source = song
   mode = 'photos'
+  from = 'file'
   el('show-form').reset()
   el('show-title').value = song ? song.title : ''
   el('show-error').classList.add('hidden')
@@ -145,6 +153,7 @@ async function make(e) {
   const form = new FormData()
   form.append('title', el('show-title').value)
   if (source) form.append('songId', source.id)
+  else if (from === 'link') form.append('audioUrl', el('show-link').value.trim())
   else form.append('audio', el('show-audio').files[0])
   if (mode === 'photos') for (const photo of el('show-photos').files) form.append('photos', photo)
   else form.append('about', el('show-about').value)
@@ -331,7 +340,14 @@ export async function startShows(given) {
       renderForm()
     })
   }
+  for (const f of ['file', 'link']) {
+    el(`show-from-${f}`).addEventListener('click', () => {
+      from = f
+      renderForm()
+    })
+  }
   deleting(el('shows-list'), 'api/shows', loadShows)
+  renaming(el('shows-list'), 'api/shows', loadShows)
   el('shows-list').addEventListener('click', e => {
     const show = e.target.closest('.earlier-song')
     if (show) openKept(show.dataset.id)

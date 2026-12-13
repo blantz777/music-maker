@@ -1,6 +1,7 @@
 package com.lantz.musicmaker;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -16,8 +17,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,6 +43,7 @@ public class ShowController {
   private final ShowJobs jobs;
   private final ShowStore store;
   private final MusicMakerProperties props;
+  private final AudioFetcher fetcher;
 
   /**
    * Creates the controller.
@@ -47,9 +51,14 @@ public class ShowController {
    * @param jobs puts slideshows together
    * @param store keeps them
    * @param props how many photos one slideshow takes
+   * @param fetcher downloads a recording given as a link
    */
   public ShowController(
-      final ShowJobs jobs, final ShowStore store, final MusicMakerProperties props) {
+      final ShowJobs jobs,
+      final ShowStore store,
+      final MusicMakerProperties props,
+      final AudioFetcher fetcher) {
+    this.fetcher = fetcher;
     this.jobs = jobs;
     this.store = store;
     this.props = props;
@@ -61,7 +70,8 @@ public class ShowController {
    * @param title its title (optional: a song's title, or an uploaded recording's file name, is
    *     taken instead)
    * @param songId the Music Maker song it plays, or
-   * @param audio an uploaded recording
+   * @param audio an uploaded recording, or
+   * @param audioUrl a web link to a recording, which is downloaded
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
    *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
@@ -73,6 +83,7 @@ public class ShowController {
       @RequestParam(defaultValue = "") final String title,
       @RequestParam(defaultValue = "") final String songId,
       @RequestParam(required = false) final @Nullable MultipartFile audio,
+      @RequestParam(defaultValue = "") final String audioUrl,
       @RequestParam(defaultValue = "") final String about,
       @RequestParam(required = false) final @Nullable List<MultipartFile> photos)
       throws IOException {
@@ -80,23 +91,64 @@ public class ShowController {
         photos == null ? List.of() : photos.stream().filter(p -> !p.isEmpty()).toList();
     final boolean upload = audio != null && !audio.isEmpty();
     final String described = clean(about, ABOUT_MAX);
-    final String problem = problem(songId.strip(), upload, given.size());
+    final String link = upload ? "" : audioUrl.strip();
+    final String song = upload || !link.isEmpty() ? "" : songId.strip();
+    final String problem = problem(!song.isEmpty() || upload || !link.isEmpty(), given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    Path recording = null;
+    String name = null;
+    if (upload) {
+      recording = keep(java.util.Objects.requireNonNull(audio));
+      name = audio.getOriginalFilename();
+    } else if (!link.isEmpty()) {
+      recording = store.upload();
+      try {
+        name = fetcher.fetch(link, recording).getPath();
+      } catch (AudioFetcher.Refused e) {
+        Files.deleteIfExists(recording);
+        return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+      }
+    }
     final List<Path> kept = new ArrayList<>();
     for (final MultipartFile photo : given) kept.add(keep(photo));
     final ShowJobs.Request request =
-        new ShowJobs.Request(
-            titled(title, upload ? audio : null),
-            upload ? "" : songId.strip(),
-            upload ? keep(java.util.Objects.requireNonNull(audio)) : null,
-            described,
-            kept);
+        new ShowJobs.Request(titled(title, name), song, recording, described, kept);
     return ResponseEntity.accepted().body(Map.of("id", jobs.submit(request)));
   }
 
+  /** As {@link #create(String, String, MultipartFile, String, String, List)}, without a link. */
+  ResponseEntity<Map<String, String>> create(
+      final String title,
+      final String songId,
+      final @Nullable MultipartFile audio,
+      final String about,
+      final @Nullable List<MultipartFile> photos)
+      throws IOException {
+    return create(title, songId, audio, "", about, photos);
+  }
+
+  /**
+   * Renames a kept slideshow.
+   *
+   * @param id the slideshow's id
+   * @param body {@code {"title"}}
+   * @return 204 once renamed; 400 without a title; 404 if there is no such slideshow
+   * @throws IOException if it can't be written
+   */
+  @PatchMapping("/{id}")
+  public ResponseEntity<Void> rename(
+      @PathVariable final String id, @RequestBody final Map<String, String> body)
+      throws IOException {
+    final String title = clean(body.getOrDefault("title", ""), TITLE_MAX);
+    if (title.isEmpty()) return ResponseEntity.badRequest().build();
+    if (!store.rename(id, title)) return ResponseEntity.notFound().build();
+    jobs.forget(id);
+    return ResponseEntity.noContent().build();
+  }
+
   /** What is missing, as a sentence for the page, or {@code null}. */
-  private @Nullable String problem(final String songId, final boolean upload, final int photos) {
-    if (!upload && songId.isEmpty()) return "Please choose a song or an audio file.";
+  private @Nullable String problem(final boolean audio, final int photos) {
+    if (!audio) return "Please choose a song or an audio file.";
     if (photos > props.maxPhotos()) {
       return "Please choose at most " + props.maxPhotos() + " photos.";
     }
@@ -255,12 +307,12 @@ public class ShowController {
   }
 
   /**
-   * The title asked for, or else the uploaded recording's file name without its folders and
-   * extension ("Road_trip.m4a" is "Road trip"). Empty when neither says anything.
+   * The title asked for, or else the recording's file name (an upload's, or the end of a link)
+   * without its folders and extension ("Road_trip.m4a" is "Road trip"). Empty when neither says
+   * anything.
    */
-  private static String titled(final String title, final @Nullable MultipartFile audio) {
+  private static String titled(final String title, final @Nullable String file) {
     final String asked = clean(title, TITLE_MAX);
-    final String file = audio == null ? null : audio.getOriginalFilename();
     if (!asked.isEmpty() || file == null) return asked;
     final String name = file.substring(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
     final int dot = name.lastIndexOf('.');
@@ -268,7 +320,7 @@ public class ShowController {
   }
 
   /** One line, without control characters, at most {@code max} long. */
-  private static String clean(final String value, final int max) {
+  static String clean(final String value, final int max) {
     final String oneLine = value.replaceAll("[\\p{Cntrl}\\s]+", " ").strip();
     return oneLine.substring(0, Math.min(oneLine.length(), max)).strip();
   }

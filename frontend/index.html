@@ -145,12 +145,23 @@
     <form id="show-form" autocomplete="off">
       <h1 class="question">A slideshow</h1>
       <div class="hint" id="show-source"></div>
-      <div id="show-audio-field">
-        <label class="field-label" for="show-audio">The audio file</label>
-        <input type="file" id="show-audio" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg" />
-      </div>
       <label class="field-label" for="show-title">Title</label>
       <input type="text" id="show-title" maxlength="80" placeholder="e.g. Dana’s birthday" />
+      <div id="show-song-field">
+        <div class="field-label">The song</div>
+        <div class="choices">
+          <button type="button" class="choice" id="show-from-file">My own song</button>
+          <button type="button" class="choice" id="show-from-link">A song from a link</button>
+        </div>
+        <div id="show-audio-field">
+          <label class="field-label" for="show-audio">The audio file</label>
+          <input type="file" id="show-audio" accept="audio/*,.mp3,.m4a,.wav,.aac,.flac,.ogg" />
+        </div>
+        <div id="show-link-field">
+          <label class="field-label" for="show-link">The link to the audio file</label>
+          <input type="url" id="show-link" maxlength="2000" placeholder="https://example.com/our-song.mp3" />
+        </div>
+      </div>
       <div class="field-label">The pictures</div>
       <div class="choices">
         <button type="button" class="choice" id="show-mode-photos">My own photos</button>

@@ -6,10 +6,15 @@ question per page, then one press: the lyrics are written, the song is sung, and
 
 The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow" asks
 for a recording, and the songs and slideshows made before are listed below. Back on the first
-question, and on the slideshow pages, returns there. A slideshow without a title takes its
+question, and on the slideshow pages, returns there. A slideshow's recording is "My own song" (an uploaded file) or "A song from a link": the
+server downloads a link itself (`audioUrl`; `AudioFetcher`), and because the page is open to
+anyone it only follows `http(s)` links to public addresses, never to this machine or the home
+network, checks every redirect the same way, and stops at 100 MB. A link has to point at the
+audio file itself, not at a page that plays it. A slideshow without a title takes its
 song's, or its uploaded recording's file name ("Road_trip.m4a" is listed as "Road trip"). Each listed song and slideshow has a ✕
 beside it: one press asks ("Delete?"), a second deletes it (`DELETE /api/songs/{id}`,
-`DELETE /api/shows/{id}`) with its audio, cover, pictures and video. A gift page of a deleted
+`DELETE /api/shows/{id}`) with its audio, cover, pictures and video. The ✎ beside it asks for a
+new name (`PATCH /api/songs/{id}`, `PATCH /api/shows/{id}` with `{"title"}`). A gift page of a deleted
 song stops working.
 
 ```
