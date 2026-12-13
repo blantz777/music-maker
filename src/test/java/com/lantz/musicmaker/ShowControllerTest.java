@@ -141,6 +141,17 @@ class ShowControllerTest {
   }
 
   @Test
+  void deletingRemovesTheSlideshowAndItsJobOr404() throws Exception {
+    keep();
+    assertThat(controller.delete(ID).getStatusCode().value()).isEqualTo(204);
+    assertThat(store.find(ID)).isEmpty();
+    assertThat(dir.resolve(ID)).doesNotExist();
+    org.mockito.Mockito.verify(jobs).forget(ID);
+    assertThat(controller.delete(ID).getStatusCode().value()).isEqualTo(404);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.times(1)).forget(ID);
+  }
+
+  @Test
   void aRunningJobIsShownAsItStands() {
     when(jobs.get(ID))
         .thenReturn(

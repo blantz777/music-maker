@@ -224,6 +224,15 @@ public class ShowJobs {
   }
 
   /**
+   * Forgets a finished job, when its slideshow is deleted.
+   *
+   * @param id the job's id
+   */
+  public void forget(final String id) {
+    jobs.remove(id);
+  }
+
+  /**
    * A job, or a slideshow kept by an earlier run.
    *
    * @param id the id {@link #submit(Request)} returned

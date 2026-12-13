@@ -136,6 +136,15 @@ public class SongJobs {
   }
 
   /**
+   * Forgets a finished job, when its song is deleted.
+   *
+   * @param id the job's id
+   */
+  public void forget(final String id) {
+    jobs.remove(id);
+  }
+
+  /**
    * A job, or a song kept by an earlier run.
    *
    * @param id the id {@link #submit(SongRequest)} returned

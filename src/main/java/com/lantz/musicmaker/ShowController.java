@@ -14,6 +14,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -155,6 +156,20 @@ public class ShowController {
                     "slides", s.slides(),
                     "created", s.created().toString()))
         .toList();
+  }
+
+  /**
+   * Deletes a kept slideshow, with its pictures, audio and video.
+   *
+   * @param id the slideshow's id
+   * @return 204 once it is gone; 404 if there is no such slideshow
+   */
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> delete(@PathVariable final String id) {
+    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    store.remove(id);
+    jobs.forget(id);
+    return ResponseEntity.noContent().build();
   }
 
   /**

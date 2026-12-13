@@ -425,6 +425,17 @@ class ShowJobsTest {
   }
 
   @Test
+  void aDeletedSlideshowsJobIsForgotten() throws Exception {
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    store.remove(id);
+    assertThat(jobs.get(id)).isPresent();
+    jobs.forget(id);
+    assertThat(jobs.get(id)).isEmpty();
+  }
+
+  @Test
   void picturesThatCantBePaintedAreAnError() throws Exception {
     when(planner.plan(anyString(), anyString(), anyString(), anyInt()))
         .thenThrow(new IllegalStateException());

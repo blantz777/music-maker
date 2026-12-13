@@ -84,6 +84,21 @@ class SongStoreTest {
   }
 
   @Test
+  void removingTakesTheSongItsAudioAndItsCover() throws IOException {
+    final SongStore store = new SongStore(tmp, 5);
+    store.save(song(ID1, "One", "2026-12-01T10:00:00Z"), new byte[] {1});
+    store.save(song(ID2, "Two", "2026-12-02T10:00:00Z"), new byte[] {2});
+    Files.write(store.file(ID1, "jpg"), new byte[] {9});
+    assertThat(store.remove(ID1)).isTrue();
+    assertThat(tmp).isDirectoryNotContaining("glob:**" + ID1 + "*");
+    assertThat(store.find(ID2)).isPresent();
+    assertThat(store.audio(ID2)).isPresent();
+    assertThat(store.remove(ID1)).isFalse();
+    assertThat(store.remove("../" + ID2)).isFalse();
+    assertThat(store.find(ID2)).isPresent();
+  }
+
+  @Test
   void aCoverIsKeptBesideItsSongAndGoesWithIt() throws IOException {
     final SongStore store = new SongStore(tmp, 1);
     store.save(song(ID1, "Older", "2026-12-01T10:00:00Z"), new byte[] {1});

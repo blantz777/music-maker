@@ -26,6 +26,49 @@ export function clock(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+/**
+ * A row of the landing page's lists: the button that opens the item, and beside it one that
+ * deletes it (see deleting()).
+ */
+export function row(id, title, sub) {
+  return `<div class="made-row">
+    <button type="button" class="earlier-song" data-id="${escHtml(id)}">
+      <span>${escHtml(title)}</span>
+      <span class="earlier-sub">${escHtml(sub)}</span>
+    </button>
+    <button type="button" class="made-delete" data-id="${escHtml(id)}" aria-label="Delete ${escHtml(title)}">✕</button>
+  </div>`
+}
+
+/**
+ * Wires a list's delete buttons. The first press asks ("Delete?"), the second deletes the item at
+ * `path`/<id> and calls `reload`; pressing another row's button, or anywhere else in the list,
+ * takes the question back.
+ */
+export function deleting(list, path, reload) {
+  list.addEventListener('click', async e => {
+    const button = e.target.closest('.made-delete')
+    const asked = button?.classList.contains('armed')
+    for (const b of list.querySelectorAll('.made-delete.armed')) {
+      b.classList.remove('armed')
+      b.textContent = '✕'
+    }
+    if (!button) return
+    if (!asked) {
+      button.classList.add('armed')
+      button.textContent = 'Delete?'
+      return
+    }
+    let gone = false
+    try {
+      const res = await fetch(api(`${path}/${button.dataset.id}`), { method: 'DELETE' })
+      gone = res.ok || res.status === 404
+    } catch { /* said below */ }
+    if (!gone) showError('That couldn’t be deleted. Please try again.')
+    await reload()
+  })
+}
+
 export function panel(name) {
   for (const p of PANELS) el(`panel-${p}`).classList.toggle('hidden', p !== name)
   // An error belongs to the page it came up on.

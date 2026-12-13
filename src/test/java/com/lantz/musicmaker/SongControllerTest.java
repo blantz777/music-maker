@@ -53,6 +53,15 @@ class SongControllerTest {
   }
 
   @Test
+  void deletingRemovesTheSongAndItsJobOr404() throws Exception {
+    when(store.remove("s1")).thenReturn(true);
+    assertThat(controller.delete("s1").getStatusCode().value()).isEqualTo(204);
+    org.mockito.Mockito.verify(jobs).forget("s1");
+    assertThat(controller.delete("gone").getStatusCode().value()).isEqualTo(404);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).forget("gone");
+  }
+
+  @Test
   void songsListsWhatWasKept() {
     when(store.list()).thenReturn(List.of(new Song("id-1", "T", "L", "s", Songs.dana(), NOW)));
     assertThat(controller.songs())

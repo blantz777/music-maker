@@ -321,6 +321,51 @@ describe('earlier songs', () => {
     expect(text('song-title')).toBe('Dana’s Day')
   })
 
+  it('deletes one after asking, and takes the question back on a press elsewhere', async () => {
+    const { fetchMock } = await boot({
+      'GET /api/songs': [reply(LIST), reply([])],
+      'DELETE /api/songs/song-1': reply(null, { status: 204 }),
+    })
+    const button = () => document.querySelector('#earlier-list .made-delete')
+    expect(button().getAttribute('aria-label')).toBe('Delete Dana’s <Day>')
+    button().click()
+    expect(button().textContent).toBe('Delete?')
+    expect(button().classList.contains('armed')).toBe(true)
+    expect(visible('panel-home')).toBe(true)
+    $('earlier-list').click()
+    expect(button().textContent).toBe('✕')
+    expect(button().classList.contains('armed')).toBe(false)
+    expect(calls(fetchMock, 'DELETE', '/api/songs/song-1')).toHaveLength(0)
+    button().click()
+    button().click()
+    await flush()
+    expect(calls(fetchMock, 'DELETE', '/api/songs/song-1')).toHaveLength(1)
+    expect(document.querySelectorAll('.earlier-song')).toHaveLength(0)
+    expect(visible('earlier')).toBe(false)
+    expect(visible('error-box')).toBe(false)
+  })
+
+  it('says so when one can’t be deleted, and takes one that is already gone as deleted', async () => {
+    const twice = () => {
+      document.querySelector('#earlier-list .made-delete').click()
+      document.querySelector('#earlier-list .made-delete').click()
+    }
+    await boot({ 'GET /api/songs': reply(LIST), 'DELETE /api/songs/song-1': reply({}, { status: 500 }) })
+    twice()
+    await flush()
+    expect(text('error-box')).toContain('couldn’t be deleted')
+    expect(document.querySelectorAll('.earlier-song')).toHaveLength(1)
+    await boot({ 'GET /api/songs': reply(LIST), 'DELETE /api/songs/song-1': new Error('offline') })
+    twice()
+    await flush()
+    expect(text('error-box')).toContain('couldn’t be deleted')
+    await boot({ 'GET /api/songs': [reply(LIST), reply([])], 'DELETE /api/songs/song-1': reply({}, { status: 404 }) })
+    twice()
+    await flush()
+    expect(visible('error-box')).toBe(false)
+    expect(visible('earlier')).toBe(false)
+  })
+
   it('says so when one cannot be opened, and does without the list when it fails', async () => {
     await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply({}, { status: 404 }) })
     document.querySelector('.earlier-song').click()

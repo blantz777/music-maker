@@ -1,5 +1,6 @@
 package com.lantz.musicmaker;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.springframework.core.io.FileSystemResource;
@@ -7,6 +8,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -86,6 +88,20 @@ public class SongController {
                     "to", s.request().to(),
                     "created", s.created().toString()))
         .toList();
+  }
+
+  /**
+   * Deletes a kept song, with its audio and cover.
+   *
+   * @param id the song's id
+   * @return 204 once it is gone; 404 if there is no such song
+   * @throws IOException if a file can't be deleted
+   */
+  @DeleteMapping("/songs/{id}")
+  public ResponseEntity<Void> delete(@PathVariable final String id) throws IOException {
+    if (!store.remove(id)) return ResponseEntity.notFound().build();
+    jobs.forget(id);
+    return ResponseEntity.noContent().build();
   }
 
   /**

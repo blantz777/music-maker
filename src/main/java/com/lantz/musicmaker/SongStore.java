@@ -68,12 +68,25 @@ public class SongStore {
     Files.write(dir.resolve(song.id() + ".json"), mapper.writeValueAsBytes(song));
     final List<Song> songs = list();
     for (final Song old : songs.subList(Math.min(keep, songs.size()), songs.size())) {
-      // The JSON first: a song stops being listed before its audio goes.
-      Files.deleteIfExists(dir.resolve(old.id() + ".json"));
-      Files.deleteIfExists(dir.resolve(old.id() + ".mp3"));
-      Files.deleteIfExists(dir.resolve(old.id() + ".jpg"));
+      remove(old.id());
       log.info("SongStore: dropped {} ({}), past the newest {}", old.id(), old.title(), keep);
     }
+  }
+
+  /**
+   * Removes a kept song with its audio and cover.
+   *
+   * @param id the song's id
+   * @return false if there is no such song
+   * @throws IOException if a file can't be deleted
+   */
+  public boolean remove(final String id) throws IOException {
+    if (find(id).isEmpty()) return false;
+    // The JSON first: a song stops being listed before its audio goes.
+    Files.deleteIfExists(dir.resolve(id + ".json"));
+    Files.deleteIfExists(dir.resolve(id + ".mp3"));
+    Files.deleteIfExists(dir.resolve(id + ".jpg"));
+    return true;
   }
 
   /**

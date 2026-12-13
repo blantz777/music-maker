@@ -352,6 +352,20 @@ describe('kept slideshows', () => {
     expect(visible('panel-home')).toBe(true)
   })
 
+  it('are deleted after asking', async () => {
+    const { fetchMock } = await boot({
+      'GET /api/shows': [reply(KEPT), reply([])],
+      'DELETE /api/shows/show-1': reply(null, { status: 204 }),
+    })
+    document.querySelector('#shows-list .made-delete').click()
+    expect(visible('panel-home')).toBe(true)
+    document.querySelector('#shows-list .made-delete').click()
+    await flush()
+    expect(calls(fetchMock, 'DELETE', '/api/shows/show-1')).toHaveLength(1)
+    expect($('shows-list').children).toHaveLength(0)
+    expect(visible('shows')).toBe(false)
+  })
+
   it('stay on the start page when one can’t be opened or the list fails', async () => {
     await openKept({ 'GET /api/shows/show-1': reply({}, { status: 404 }) })
     expect(visible('panel-home')).toBe(true)

@@ -179,4 +179,14 @@ class SongJobsTest {
     real.shutdown();
     assertThat(real.get("nope")).isEmpty();
   }
+
+  @Test
+  void aDeletedSongsJobIsForgotten() {
+    when(writer.write(any())).thenThrow(new IllegalStateException("no"));
+    final String id = jobs.submit(Songs.dana());
+    assertThat(jobs.get(id)).isPresent();
+    jobs.forget(id);
+    when(store.find(id)).thenReturn(Optional.empty());
+    assertThat(jobs.get(id)).isEmpty();
+  }
 }

@@ -2,7 +2,7 @@
 // (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
 // this service's own /api. Slideshows are in show.js.
 
-import { api, busy, clock, el, escHtml, panel, rest, showError, sleep } from './ui.js'
+import { api, busy, clock, deleting, el, escHtml, panel, rest, row, showError, sleep } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
 
@@ -308,10 +308,7 @@ async function loadEarlier() {
     if (res.ok) songs = await res.json()
   } catch { /* the list is a nicety */ }
   el('earlier-list').innerHTML = songs.map(s =>
-    `<button type="button" class="earlier-song" data-id="${escHtml(s.id)}">
-      <span>${escHtml(s.title)}</span>
-      <span class="earlier-sub">for ${escHtml(s.to)} · ${escHtml(new Date(s.created).toLocaleDateString())}</span>
-    </button>`).join('')
+    row(s.id, s.title, `for ${s.to} · ${new Date(s.created).toLocaleDateString()}`)).join('')
   el('earlier').classList.toggle('hidden', !songs.length)
 }
 
@@ -360,6 +357,7 @@ export async function start() {
   // A gift's link: the page is the gift, not the wizard.
   const gift = new URLSearchParams(window.location.search).get('gift')
   if (gift) return openGift(gift)
+  deleting(el('earlier-list'), 'api/songs', loadEarlier)
   el('earlier-list').addEventListener('click', e => {
     const song = e.target.closest('.earlier-song')
     if (song) openSong(song.dataset.id)

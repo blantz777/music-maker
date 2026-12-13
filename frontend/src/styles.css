@@ -185,6 +185,15 @@ audio { width: 100%; }
   color: var(--text); font-size: 15px; font-family: inherit; text-align: left;
 }
 .earlier-song:hover { border-color: var(--accent); }
+.made-row { display: flex; gap: 6px; margin-bottom: 6px; }
+.made-row .earlier-song { margin-bottom: 0; min-width: 0; }
+.made-delete {
+  flex: none; min-width: 44px; padding: 0 12px; border-radius: 10px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--muted); font-size: 14px; font-family: inherit;
+}
+.made-delete:hover { border-color: var(--red); color: var(--red); }
+.made-delete.armed { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
 .earlier-sub { color: var(--muted); font-size: 13px; white-space: nowrap; }
 
 /* ── Cover and slideshow ── */
