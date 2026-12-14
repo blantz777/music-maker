@@ -95,7 +95,7 @@ public class SoundController {
   private static String clean(final @Nullable String text) {
     if (text == null) return "";
     final String kept = text.replaceAll("[^\\p{L}\\p{N} '’.-]", "").strip();
-    return kept.length() > NAME_MAX ? kept.substring(0, NAME_MAX).strip() : kept;
+    return kept.substring(0, Math.min(kept.length(), NAME_MAX)).strip();
   }
 
   private static ResponseEntity<Object> error(final HttpStatus status, final String message) {
