@@ -36,7 +36,8 @@ export const STEPS = [
     ask: () => 'Optional: is either name said differently than it’s spelled?',
     hint: 'Most names are sung right as they are, so most people leave this page empty and ' +
       'press Skip. Only for a name that isn’t said the way it’s spelled, write how it sounds ' +
-      '(Siobhan → shiv-AWN).' },
+      '(Siobhan → shiv-AWN). “Hear it sung” plays a few seconds of the singer singing the name, ' +
+      'so you needn’t make a whole song to find out.' },
   { id: 'occasion', kind: 'choice', list: 'occasions', other: true, required: true,
     ask: () => 'What’s the occasion?' },
   { id: 'relationship', kind: 'choice', list: 'relationships', other: true, required: true,
@@ -122,9 +123,12 @@ function answerHtml(s) {
   if (s.kind === 'sounds') {
     return ['to', 'from'].map(who => `
       <label class="field-label" for="sounds-${who}">${escHtml(answers[who])} sounds like</label>
-      <input type="text" id="sounds-${who}" data-key="${who}SoundsLike" maxlength="40"
-        placeholder="Leave empty if it’s said as spelled"
-        value="${escHtml(answers[`${who}SoundsLike`] || '')}" />`).join('')
+      <div class="hear-row">
+        <input type="text" id="sounds-${who}" data-key="${who}SoundsLike" maxlength="40"
+          placeholder="Leave empty if it’s said as spelled"
+          value="${escHtml(answers[`${who}SoundsLike`] || '')}" />
+        <button type="button" class="hear" data-who="${who}">${HEAR}</button>
+      </div>`).join('') + '<p class="hear-note" id="hear-note" aria-live="polite"></p>'
   }
   const opts = options(s)
   const listed = opts.some(o => o.id === value)
@@ -165,7 +169,51 @@ function onInput(e) {
   nextButton(s)
 }
 
+const HEAR = '🔊 Hear it sung'
+
+/**
+ * Plays a few seconds of the singer singing a name: how it sounds if that is written, else as
+ * spelled. The clip takes about 12 seconds to make, or a minute when the singer has to load
+ * first, and one is made at a time.
+ */
+async function hear(button) {
+  const who = button.dataset.who
+  const sounds = (answers[`${who}SoundsLike`] || '').trim()
+  const note = el('hear-note')
+  const buttons = [...el('answer').querySelectorAll('.hear')]
+  for (const b of buttons) b.disabled = true
+  button.textContent = 'Singing…'
+  note.textContent = 'The singer is singing it. This takes a few seconds, or up to a minute the first time.'
+  let said = 'It couldn’t be sung just now. Try again.'
+  let player = null
+  try {
+    const res = await fetch(api('api/sounds'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: answers[who], soundsLike: sounds }),
+    })
+    if (res.ok) {
+      const clip = new Audio(URL.createObjectURL(await res.blob()))
+      // A phone may not start sound this long after the tap: then the player is shown to press.
+      const started = await clip.play().then(() => true, () => false)
+      if (!started) { clip.controls = true; player = clip }
+      said = `${started ? 'That was' : 'Press play to hear'} “${sounds || answers[who]}” as the singer reads it. ` + (sounds
+        ? 'Still wrong? Change how it sounds and listen again.'
+        : 'Wrong? Write how it sounds and listen again.') + ' A song can still come out a little different.'
+    } else {
+      said = (await res.json()).error || said
+    }
+  } catch { /* said above */ }
+  // The page may have moved on while the clip was made.
+  if (!note.isConnected) return
+  note.textContent = said
+  if (player) note.append(player)
+  for (const b of buttons) { b.disabled = false; b.textContent = HEAR }
+}
+
 function onClick(e) {
+  const hearing = e.target.closest('.hear')
+  if (hearing) { hear(hearing); return }
   const choice = e.target.closest('.choice')
   if (!choice) return
   answers[STEPS[step].id] = choice.dataset.value

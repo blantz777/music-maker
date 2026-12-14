@@ -147,7 +147,10 @@ to a full roast) and what it must leave out; both go to the lyric writer.
   (the 2B turbo model and the 1.7B planner; the XL model and 4B planner were tried on the Studio on
   2026-12-04 and need about 70 GB, more than it has).
 - **Names sung wrong**: the "sounds like" page; `SongSound.sung` swaps the spelling in the lyrics
-  the model sings, never in the lyrics shown.
+  the model sings, never in the lyrics shown. "Hear it sung" on that page plays about 12 seconds
+  of the music model singing the name, or how it was written to sound (`POST /api/sounds`,
+  `SoundController`: made like a song, through the router, one clip at a time, not kept; about
+  12 seconds, or 50 when the music model has to load first). It is one take over a plain backing, so the song itself can still differ.
 
 ## Build, run, deploy
 

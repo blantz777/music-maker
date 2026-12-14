@@ -94,6 +94,100 @@ describe('the questions', () => {
     expect($('sounds-from').value).toBe('')
   })
 
+  describe('Hear it sung', () => {
+    const NOTE = 'hear-note'
+    const hearButton = who => document.querySelector(`.hear[data-who="${who}"]`)
+    const clip = (extra = {}) => ({ ok: true, status: 200, blob: async () => 'the-clip', ...extra })
+    let play
+
+    async function page(route) {
+      saveAnswers({ to: 'Siobhan', from: 'Brian' })
+      const booted = await boot({ 'POST /api/sounds': route })
+      play = vi.fn(async () => {})
+      vi.stubGlobal('Audio', vi.fn(function Audio(src) { this.src = src; this.play = play }))
+      URL.createObjectURL = vi.fn(() => 'blob:clip')
+      next(); next()
+      return booted
+    }
+
+    it('sings the name as spelled, and says what to do if it is wrong', async () => {
+      let answer
+      const { fetchMock } = await page(() => new Promise(resolve => { answer = resolve }))
+      expect(text(NOTE)).toBe('')
+      hearButton('to').click()
+      expect(hearButton('to').textContent).toBe('Singing…')
+      expect(hearButton('to').disabled).toBe(true)
+      expect(hearButton('from').disabled).toBe(true)
+      expect(text(NOTE)).toContain('up to a minute the first time')
+      answer(clip())
+      await flush()
+      const post = calls(fetchMock, 'POST', '/api/sounds')[0][1]
+      expect(JSON.parse(post.body)).toEqual({ name: 'Siobhan', soundsLike: '' })
+      expect(URL.createObjectURL).toHaveBeenCalledWith('the-clip')
+      expect(Audio).toHaveBeenCalledWith('blob:clip')
+      expect(play).toHaveBeenCalledTimes(1)
+      expect(text(NOTE)).toBe('That was “Siobhan” as the singer reads it. Wrong? Write how it sounds ' +
+        'and listen again. A song can still come out a little different.')
+      expect(hearButton('to').textContent).toBe('🔊 Hear it sung')
+      expect(hearButton('to').disabled).toBe(false)
+      expect(hearButton('from').disabled).toBe(false)
+      // Listening doesn't answer the page.
+      expect(text('btn-next')).toBe('Skip')
+    })
+
+    it('sings how it sounds once that is written', async () => {
+      const { fetchMock } = await page(clip())
+      type('sounds-from', ' BRY-un ')
+      hearButton('from').click()
+      await flush()
+      const post = calls(fetchMock, 'POST', '/api/sounds')[0][1]
+      expect(JSON.parse(post.body)).toEqual({ name: 'Brian', soundsLike: 'BRY-un' })
+      expect(text(NOTE)).toBe('That was “BRY-un” as the singer reads it. Still wrong? Change how ' +
+        'it sounds and listen again. A song can still come out a little different.')
+    })
+
+    it('shows a player to press when the browser won’t start the sound itself', async () => {
+      await page(clip())
+      play.mockRejectedValue(new Error('NotAllowedError'))
+      hearButton('to').click()
+      await flush()
+      expect(text(NOTE)).toContain('Press play to hear “Siobhan” as the singer reads it.')
+      expect(Audio.mock.instances[0].controls).toBe(true)
+      expect(hearButton('to').disabled).toBe(false)
+    })
+
+    it('says why when it can’t be sung', async () => {
+      await page([
+        reply({ error: 'Someone else is listening to a name right now. Try again in a minute.' }, { status: 429 }),
+        reply({}, { status: 502 }),
+        new Error('offline'),
+      ])
+      hearButton('to').click()
+      await flush()
+      expect(text(NOTE)).toBe('Someone else is listening to a name right now. Try again in a minute.')
+      expect(play).not.toHaveBeenCalled()
+      expect(hearButton('to').disabled).toBe(false)
+      hearButton('to').click()
+      await flush()
+      expect(text(NOTE)).toBe('It couldn’t be sung just now. Try again.')
+      hearButton('to').click()
+      await flush()
+      expect(text(NOTE)).toBe('It couldn’t be sung just now. Try again.')
+    })
+
+    it('leaves the next page alone when the clip arrives after it was left', async () => {
+      let answer
+      await page(() => new Promise(resolve => { answer = resolve }))
+      hearButton('to').click()
+      next()
+      expect(text('question')).toBe('What’s the occasion?')
+      answer(clip())
+      await flush()
+      expect($(NOTE)).toBeNull()
+      expect(text('question')).toBe('What’s the occasion?')
+    })
+  })
+
   it('offers choices, or one typed in', async () => {
     saveAnswers({ to: 'Dana', from: 'Brian' })
     await boot()
