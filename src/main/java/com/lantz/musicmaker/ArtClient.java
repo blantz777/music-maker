@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 /**
  * Has the router paint a picture: {@code POST /v1/images/art} with what to paint, answered with the
  * PNG once it is made. A slide (Z-Image Turbo) takes under a minute; a cover (Qwen-Image, which
- * letters the title properly) takes four to five. The art server behind the router paints one
+ * letters the title properly) takes five to six. The art server behind the router paints one
  * picture at a time, so a picture may wait for the ones asked for before it.
  */
 @Service

@@ -83,7 +83,7 @@ and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). Each
 `music-maker.shows-dir`; how many are kept is under "Who may change what".
 
 Pictures come from the router's `POST /v1/images/art` (Z-Image Turbo for slides, Qwen-Image for
-covers, on defiant: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.ffmpeg`,
+covers, on the 64 GB Studio: `cluster-build/ops/art`). ffmpeg and ffprobe (`music-maker.ffmpeg`,
 `music-maker.ffprobe`, Homebrew's by default) do the converting. Without the art server, songs and
 photo slideshows work as before; covers and painted slideshows don't appear.
 
