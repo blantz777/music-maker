@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -46,6 +48,7 @@ public class ShowController {
   private final MusicMakerProperties props;
   private final AudioFetcher fetcher;
   private final Makers makers;
+  private final String publicUrl;
 
   /**
    * Creates the controller.
@@ -55,13 +58,19 @@ public class ShowController {
    * @param props how many photos one slideshow takes
    * @param fetcher downloads a recording given as a link
    * @param makers knows who made each slideshow
+   * @param publicUrl where Music Maker is reached from outside the home network ({@code
+   *     music-maker.public-url}), which a slideshow's link to share then starts with; blank for
+   *     none
    */
+  @Autowired
   public ShowController(
       final ShowJobs jobs,
       final ShowStore store,
       final MusicMakerProperties props,
       final AudioFetcher fetcher,
-      final Makers makers) {
+      final Makers makers,
+      @Value("${music-maker.public-url:}") final String publicUrl) {
+    this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
     this.makers = makers;
     this.fetcher = fetcher;
     this.jobs = jobs;
@@ -203,6 +212,9 @@ public class ShowController {
               view.put("fade", Timeline.FADE);
               view.put("timeline", Timeline.of(s.seconds(), s.slides(), s.painted()));
               view.put("video", jobs.video(id));
+              // With a public address the link opens for anyone; without one the page makes
+              // the link from its own address.
+              if (!publicUrl.isEmpty()) view.put("link", publicUrl + "/?show=" + id);
             });
     return ResponseEntity.ok(view);
   }

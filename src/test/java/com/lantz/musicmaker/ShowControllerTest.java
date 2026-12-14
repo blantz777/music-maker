@@ -41,7 +41,7 @@ class ShowControllerTest {
     store = new ShowStore(dir, 3);
     // At most 5 photos.
     controller =
-        new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers);
+        new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "");
     when(jobs.submit(any())).thenReturn("id-1");
     when(makers.may(any())).thenReturn(true);
     when(makers.by(any())).thenReturn("Ann");
@@ -117,7 +117,7 @@ class ShowControllerTest {
 
     final ShowJobs other = mock(ShowJobs.class);
     when(other.submit(any())).thenReturn("id-2");
-    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
+    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
     verify(other).submit(both.capture());
@@ -133,7 +133,8 @@ class ShowControllerTest {
           try {
             final ShowJobs other = mock(ShowJobs.class);
             when(other.submit(any())).thenReturn("id-3");
-            new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
+            new ShowController(
+                    other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
                 ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -184,7 +185,7 @@ class ShowControllerTest {
     when(fetcher.fetch(any(), any()))
         .thenThrow(new AudioFetcher.Refused("That link isn’t on the public internet."));
     final ResponseEntity<Map<String, String>> res =
-        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers)
+        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
     assertThat(res.getBody()).containsEntry("error", "That link isn’t on the public internet.");
@@ -318,7 +319,18 @@ class ShowControllerTest {
         .containsEntry("fade", 1.0)
         .containsEntry("timeline", Timeline.of(28.0, 3))
         .containsEntry("video", ShowJobs.Video.MAKING)
+        .doesNotContainKey("link")
         .doesNotContainKey("error");
+    final ShowController open =
+        new ShowController(
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            " https://example.com/music/ ");
+    assertThat(open.show(ID).getBody())
+        .containsEntry("link", "https://example.com/music/?show=" + ID);
     assertThat(controller.shows())
         .containsExactly(
             Map.of(

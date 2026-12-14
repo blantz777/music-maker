@@ -280,6 +280,7 @@ function openShow(job) {
   el('show-player').src = api(`api/shows/${job.id}/audio`)
   // Only a Music Maker song has a gift page; uploaded audio has no one it was written for.
   el('btn-show-gift').classList.toggle('hidden', !job.songId)
+  el('show-share').classList.add('hidden')
   panel('show')
   render()
   video(job.video)
@@ -336,8 +337,37 @@ export async function openKept(id) {
     const job = await res.json()
     if (job.stage !== 'DONE') throw new Error()
     openShow(job)
+    return true
   } catch {
     loadShows()
+    return false
+  }
+}
+
+// ── Sharing it ───────────────────────────────────────────────────────────────
+
+const OPEN_TO_ALL = 'Send this link to anyone. It opens straight on this slideshow, wherever they are; no sign-in is needed.'
+const HOME_ONLY = 'Send this link to anyone who can reach this Music Maker; for now that means someone on your home network.'
+
+/** The page's own link for a slideshow, when Music Maker has no public address. */
+export const showLink = id => new URL(`?show=${id}`, document.baseURI).href
+
+/** Shows the link that opens the slideshow being played. */
+function share() {
+  el('show-share-link').value = current.link || showLink(current.id)
+  el('show-share-hint').textContent = current.link ? OPEN_TO_ALL : HOME_ONLY
+  el('btn-show-copy').textContent = 'Copy the link'
+  el('show-share').classList.remove('hidden')
+}
+
+async function copyLink() {
+  el('show-share-link').select()
+  try {
+    await navigator.clipboard.writeText(el('show-share-link').value)
+    el('btn-show-copy').textContent = 'Copied ✓'
+  } catch {
+    // No clipboard here (an http page on another machine): the link is selected to copy by hand.
+    el('btn-show-copy').textContent = 'Press ⌘C to copy'
   }
 }
 
@@ -396,6 +426,8 @@ export async function startShows(given) {
     if (show) openKept(show.dataset.id)
   })
   el('btn-show-video').addEventListener('click', film)
+  el('btn-show-share').addEventListener('click', share)
+  el('btn-show-copy').addEventListener('click', copyLink)
   el('btn-show-gift').addEventListener('click', () => {
     const { songId, title, id } = current
     leave()

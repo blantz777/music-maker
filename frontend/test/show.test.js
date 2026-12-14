@@ -671,3 +671,70 @@ describe('the video', () => {
     expect(visible('show-video-link')).toBe(false)
   })
 })
+
+describe('sharing a slideshow', () => {
+  afterEach(() => window.history.pushState({}, '', '/'))
+
+  it('gives this page’s link when there is no public address, and copies it', async () => {
+    await openKept()
+    expect(visible('show-share')).toBe(false)
+    expect(visible('btn-show-share')).toBe(true)
+    $('btn-show-share').click()
+    expect(visible('show-share')).toBe(true)
+    expect($('show-share-link').value).toBe(`${window.location.origin}/?show=show-1`)
+    expect(text('show-share-hint')).toContain('home network')
+    // The slideshow form's own "song from a link" box is another field and stays as it was.
+    expect($('show-link').value).toBe('')
+    expect(document.querySelectorAll('[id]').length).toBe(new Set([...document.querySelectorAll('[id]')].map(n => n.id)).size)
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    $('btn-show-copy').click()
+    await flush()
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/?show=show-1`)
+    expect(text('btn-show-copy')).toBe('Copied ✓')
+    // Opening the share card again starts the button over.
+    $('btn-show-share').click()
+    expect(text('btn-show-copy')).toBe('Copy the link')
+  })
+
+  it('gives the public link when the server has one, and says how to copy without a clipboard', async () => {
+    await openKept({ 'GET /api/shows/show-1': reply({ ...SHOW, link: 'https://example.com/music/?show=show-1' }) })
+    $('btn-show-share').click()
+    expect($('show-share-link').value).toBe('https://example.com/music/?show=show-1')
+    expect(text('show-share-hint')).toContain('no sign-in is needed')
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    $('btn-show-copy').click()
+    await flush()
+    expect(text('btn-show-copy')).toBe('Press ⌘C to copy')
+  })
+
+  it('hides the share card when another slideshow is opened', async () => {
+    await openKept()
+    $('btn-show-share').click()
+    $('btn-show-home').click()
+    document.querySelector('#shows-list .earlier-song').click()
+    await flush()
+    expect(visible('show-share')).toBe(false)
+  })
+
+  it('opens straight on the slideshow from its link', async () => {
+    window.history.pushState({}, '', '/?show=show-1')
+    await boot({ 'GET /api/shows': reply(KEPT), 'GET /api/shows/show-1': reply(SHOW) })
+    await flush()
+    expect(visible('panel-show')).toBe(true)
+    expect(text('show-title-text')).toBe(SHOW.title)
+    expect(visible('error-box')).toBe(false)
+  })
+
+  it('says so when the linked slideshow is gone or not finished', async () => {
+    window.history.pushState({}, '', '/?show=show-9')
+    await boot({ 'GET /api/shows/show-9': reply(null, { status: 404 }) })
+    await flush()
+    expect(visible('panel-home')).toBe(true)
+    expect(text('error-box')).toContain('That slideshow isn’t here any more')
+    window.history.pushState({}, '', '/?show=show-1')
+    await boot({ 'GET /api/shows/show-1': reply({ id: 'show-1', stage: 'PICTURES' }) })
+    await flush()
+    expect(text('error-box')).toContain('That slideshow isn’t here any more')
+  })
+})

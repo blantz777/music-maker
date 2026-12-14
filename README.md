@@ -79,7 +79,9 @@ time, in the order they were asked for (`WaitingLine`): the art server paints on
 time, so two at once would take turns picture by picture and both finish late. One that waits
 shows how many are ahead of it and about how long until it starts, from the pictures those still
 need and how long the last picture took. Photo slideshows don't wait. The page plays it,
-and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). Each is a folder in
+and "Make a video" writes it as an MP4 (1280x720, a few seconds of ffmpeg). "Share a link"
+gives a link that opens the page straight on that slideshow (`/?show=<id>`; it starts with
+`music-maker.public-url` when that is set, as a gift's does), for any slideshow, a song's or not. Each is a folder in
 `music-maker.shows-dir`; how many are kept is under "Who may change what".
 
 Pictures come from the router's `POST /v1/images/art` (Z-Image Turbo for slides, Qwen-Image for

@@ -437,6 +437,11 @@ export async function start() {
   }
   await loadEarlier()
   await shows
+  // A slideshow's link: the page opens on it.
+  const shared = new URLSearchParams(window.location.search).get('show')
+  if (shared && !await openKept(shared)) {
+    showError('That slideshow isn’t here any more. Ask whoever sent the link for a new one.')
+  }
   const pending = load(PENDING_KEY)
   if (pending) {
     working({ stage: 'LYRICS' })
