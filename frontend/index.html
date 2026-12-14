@@ -151,8 +151,13 @@
     <div class="card">
       <div class="song-title" id="song-title"></div>
       <img class="cover hidden" id="song-cover" alt="The song’s cover" />
-      <div class="hint hidden" id="song-cover-note">
-        🎨 Painting the cover… it appears here in about five minutes.
+      <div class="cover-wait hidden" id="song-cover-note" role="status">
+        <span class="cover-wait-art" aria-hidden="true">🎨</span>
+        <span class="cover-wait-title">Painting the cover…</span>
+        <span class="cover-wait-text">
+          It appears here in about six minutes. Your song is ready to play now, and you can stay
+          on this page or come back to it.
+        </span>
       </div>
       <audio id="song-audio" controls preload="metadata"></audio>
       <a class="btn-link" id="song-download" download>Download the MP3</a>

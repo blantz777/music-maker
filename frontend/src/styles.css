@@ -171,6 +171,17 @@ audio { width: 100%; }
 .hills { fill: #5d8a63; stroke: #2a2521; stroke-width: 1.2; stroke-linejoin: round; }
 .sun { fill: #f2b441; stroke: #2a2521; stroke-width: 1.2; }
 
+.hear-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.hear-row input[type="text"] { flex: 1 1 220px; width: auto; margin: 0; }
+.hear {
+  flex: 0 0 auto; padding: 0 14px; min-height: 44px; border-radius: 10px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  font-size: 14px; font-family: inherit; white-space: nowrap;
+}
+.hear:hover:not(:disabled) { border-color: var(--accent); }
+.hear:disabled { opacity: 0.6; cursor: default; }
+.hear-note { min-height: 1.5em; margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+.hear-note audio { display: block; width: 100%; margin-top: 8px; }
 .maker {
   margin-top: 26px; padding: 18px 20px; border-radius: 14px;
   background: var(--surface); border: 1px solid var(--border);
@@ -240,6 +251,17 @@ audio { width: 100%; }
 
 /* ── Cover and slideshow ── */
 .cover { display: block; width: 100%; max-width: 320px; border-radius: 10px; margin: 12px 0; }
+/* Where the cover will be, while it is painted: the cover's own size, so nothing jumps. */
+.cover-wait {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; max-width: 320px; aspect-ratio: 1; margin: 12px 0; padding: 22px;
+  border-radius: 10px; border: 2px dashed var(--accent); background: var(--surface-alt);
+  text-align: center;
+}
+.cover-wait-art { font-size: 44px; line-height: 1; animation: bob 1.6s ease-in-out infinite; }
+.cover-wait-title { font-size: 20px; font-weight: 700; color: var(--text); }
+.cover-wait-text { font-size: 15px; line-height: 1.5; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .cover-wait-art { animation: none; } }
 .stage {
   position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
   background: #1c1917; border-radius: 10px; margin: 12px 0;
