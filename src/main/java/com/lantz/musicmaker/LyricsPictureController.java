@@ -1,0 +1,67 @@
+package com.lantz.musicmaker;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Optional;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+/** A song's lyrics as a picture to print: {@code GET /api/songs/{id}/lyrics/{kind}}. */
+@RestController
+public class LyricsPictureController {
+
+  private final SongStore store;
+
+  /**
+   * Creates the controller.
+   *
+   * @param store the kept songs
+   */
+  public LyricsPictureController(final SongStore store) {
+    this.store = store;
+  }
+
+  /**
+   * A kept song's lyrics set in a shape, drawn when asked for.
+   *
+   * @param id the song's id
+   * @param kind {@code heart} or {@code spiral}
+   * @return the PNG, named after the song; 404 if there is no such song or shape
+   * @throws IOException if the picture can't be written
+   */
+  @GetMapping("/api/songs/{id}/lyrics/{kind}")
+  public ResponseEntity<byte[]> picture(
+      @PathVariable final String id, @PathVariable final String kind) throws IOException {
+    final Optional<LyricsPicture.Kind> shape = shape(kind);
+    final Optional<Song> song = store.find(id);
+    if (shape.isEmpty() || song.isEmpty()) return ResponseEntity.notFound().build();
+    final String title = song.get().title();
+    return ResponseEntity.ok()
+        .contentType(MediaType.IMAGE_PNG)
+        // Not for long: a renamed song's picture has another title under it.
+        .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + fileName(title, kind) + "\"")
+        .body(LyricsPicture.png(shape.get(), song.get().lyrics(), title));
+  }
+
+  /** The shape of that name, if there is one. */
+  static Optional<LyricsPicture.Kind> shape(final String name) {
+    for (final LyricsPicture.Kind kind : LyricsPicture.Kind.values()) {
+      if (kind.name().toLowerCase(Locale.ROOT).equals(name)) return Optional.of(kind);
+    }
+    return Optional.empty();
+  }
+
+  /** "Happy Birthday Dana heart.png": the title without anything a file name can't hold. */
+  static String fileName(final String title, final String kind) {
+    final String clean = title.replaceAll("[^\\p{L}\\p{N} '-]", "").strip();
+    return (clean.isEmpty() ? "song" : clean) + " " + kind + ".png";
+  }
+}

@@ -586,6 +586,50 @@ describe('earlier songs', () => {
   })
 })
 
+describe('the lyrics as a picture', () => {
+  const open = async id => {
+    await boot({
+      'GET /api/songs': reply([
+        { id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-04T10:00:00Z' },
+        { id: 'song-2', title: 'Sam’s Song', to: 'Sam', created: '2026-12-03T10:00:00Z' },
+      ]),
+      'GET /api/songs/song-1': reply(DONE),
+      'GET /api/songs/song-2': reply({ ...DONE, id: 'song-2', title: 'Sam’s Song' }),
+    })
+    document.querySelectorAll('.earlier-song')[id === 'song-2' ? 1 : 0].click()
+    await flush()
+  }
+
+  it('is drawn when asked for, in a heart or as a record, with a link to keep it', async () => {
+    await open('song-1')
+    expect(visible('lyrics-picture')).toBe(false)
+    expect(visible('lyrics-picture-download')).toBe(false)
+
+    $('btn-lyrics-heart').click()
+    expect(visible('lyrics-picture')).toBe(true)
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/heart')
+    expect(visible('lyrics-picture-download')).toBe(true)
+    expect($('lyrics-picture-download').getAttribute('href')).toBe('/api/songs/song-1/lyrics/heart')
+    expect($('lyrics-picture-download').hasAttribute('download')).toBe(true)
+
+    $('btn-lyrics-spiral').click()
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/spiral')
+    expect($('lyrics-picture-download').getAttribute('href')).toBe('/api/songs/song-1/lyrics/spiral')
+  })
+
+  it('is put away when another song is opened, and is then that song’s', async () => {
+    await open('song-1')
+    $('btn-lyrics-heart').click()
+    document.querySelectorAll('.earlier-song')[1].click()
+    await flush()
+    expect(text('song-title')).toBe('Sam’s Song')
+    expect(visible('lyrics-picture')).toBe(false)
+    expect(visible('lyrics-picture-download')).toBe(false)
+    $('btn-lyrics-spiral').click()
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-2/lyrics/spiral')
+  })
+})
+
 describe('the cover', () => {
   const COVER = 'GET /api/songs/song-1/cover'
   const open = async routes => {

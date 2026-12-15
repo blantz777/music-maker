@@ -324,9 +324,21 @@ function showSong(job) {
   el('song-lyrics').textContent = job.lyrics
   el('btn-song-show').dataset.id = job.id
   el('btn-song-show').dataset.title = job.title
+  el('lyrics-picture').dataset.id = job.id
+  el('lyrics-picture').classList.add('hidden')
+  el('lyrics-picture-download').classList.add('hidden')
   panel('song')
   loadEarlier()
   cover(job.id)
+}
+
+/** Shows the song's lyrics set in a shape (drawn when asked for), with a link to keep it. */
+function lyricsPicture(kind) {
+  const url = api(`api/songs/${el('lyrics-picture').dataset.id}/lyrics/${kind}`)
+  el('lyrics-picture').src = url
+  el('lyrics-picture').classList.remove('hidden')
+  el('lyrics-picture-download').href = url
+  el('lyrics-picture-download').classList.remove('hidden')
 }
 
 /** Shows the song's cover once it is painted: 200 it is there, 202 not yet, anything else none. */
@@ -400,6 +412,9 @@ export async function start() {
   el('btn-retake').addEventListener('click', make)
   el('btn-change').addEventListener('click', () => wizard(0))
   el('btn-new').addEventListener('click', startOver)
+  for (const id of ['btn-lyrics-heart', 'btn-lyrics-spiral']) {
+    el(id).addEventListener('click', () => lyricsPicture(el(id).dataset.kind))
+  }
   el('btn-song-show').addEventListener('click', e => {
     coverRun++
     openShowForm({ id: e.currentTarget.dataset.id, title: e.currentTarget.dataset.title })

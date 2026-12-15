@@ -251,6 +251,13 @@ audio { width: 100%; }
 
 /* ── Cover and slideshow ── */
 .cover { display: block; width: 100%; max-width: 320px; border-radius: 10px; margin: 12px 0; }
+/* The lyrics set in a shape: a sheet four wide and five high. */
+.card-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.lyrics-picture-row { margin-top: 12px; }
+.lyrics-picture {
+  display: block; width: 100%; max-width: 420px; aspect-ratio: 4 / 5; margin: 16px 0 4px;
+  border-radius: 10px; border: 1px solid var(--border); background: #fbf7ef;
+}
 /* Where the cover will be, while it is painted: the cover's own size, so nothing jumps. */
 .cover-wait {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
