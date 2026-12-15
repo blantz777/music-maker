@@ -112,15 +112,19 @@ export async function openGift(id) {
     el('gift-banner-for').textContent = `For ${gift.to}, from ${gift.from}`
     el('gift-banner-note').textContent = gift.note
     el('gift-banner').classList.remove('hidden')
-    if (gift.showId) hooks.show(gift.showId)
-    else hooks.song(gift.songId)
+    if (gift.showId) {
+      hooks.show(gift.showId)
+      // A slideshow has no lyrics on its page: the gift brings their picture along.
+      hooks.lyrics(gift.songId)
+    } else hooks.song(gift.songId)
   }
 }
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
 /**
- * Wires the gift pages. Hooks: song(id) and show(id) open one to play, newShow(song) opens the
+ * Wires the gift pages. Hooks: song(id) and show(id) open one to play, lyrics(songId) puts the
+ * song's lyrics picture under a slideshow, newShow(song) opens the
  * slideshow form for a song, back(song) returns to the song.
  */
 export function startGifts(given) {

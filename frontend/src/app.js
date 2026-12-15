@@ -324,12 +324,24 @@ function showSong(job) {
   el('song-lyrics').textContent = job.lyrics
   el('btn-song-show').dataset.id = job.id
   el('btn-song-show').dataset.title = job.title
-  el('lyrics-picture').dataset.id = job.id
-  el('lyrics-picture').classList.add('hidden')
-  el('lyrics-picture-download').classList.add('hidden')
+  // The person a gift is for sees the heart without asking.
+  lyricsCard(job.id, 'song', document.body.classList.contains('gift-mode') ? 'heart' : '')
   panel('song')
   loadEarlier()
   cover(job.id)
+}
+
+/**
+ * Puts the lyrics card on a panel ('song', or 'show' for a gift that plays a slideshow), above its
+ * buttons, for this song and with its picture put away; a `kind` draws that picture at once.
+ */
+function lyricsCard(id, where, kind) {
+  const home = el(`panel-${where}`)
+  home.insertBefore(el('lyrics-card'), home.lastElementChild)
+  el('lyrics-picture').dataset.id = id
+  el('lyrics-picture').classList.add('hidden')
+  el('lyrics-picture-download').classList.add('hidden')
+  if (kind) lyricsPicture(kind)
 }
 
 /** Shows the song's lyrics set in a shape (drawn when asked for), with a link to keep it. */
@@ -427,6 +439,7 @@ export async function start() {
   startGifts({
     song: openSong,
     show: openKept,
+    lyrics: id => lyricsCard(id, 'show', 'heart'),
     newShow: song => openShowForm(song),
     back: song => openSong(song.id),
   })

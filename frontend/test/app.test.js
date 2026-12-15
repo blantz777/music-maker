@@ -602,6 +602,8 @@ describe('the lyrics as a picture', () => {
 
   it('is drawn when asked for, in a heart or as a record, with a link to keep it', async () => {
     await open('song-1')
+    expect($('lyrics-card').parentElement.id).toBe('panel-song')
+    expect($('lyrics-card').nextElementSibling.classList.contains('action-row')).toBe(true)
     expect(visible('lyrics-picture')).toBe(false)
     expect(visible('lyrics-picture-download')).toBe(false)
 

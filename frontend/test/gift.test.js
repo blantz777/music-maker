@@ -172,6 +172,13 @@ describe('opening a gift', () => {
     expect(visible('gift-banner')).toBe(true)
     expect(text('gift-banner-for')).toBe('For Dana, from Brian')
     expect(text('gift-banner-note')).toBe('Happy birthday!')
+    // The lyrics in a heart are there without asking, and the record is a click away.
+    expect($('lyrics-card').parentElement.id).toBe('panel-song')
+    expect(visible('lyrics-picture')).toBe(true)
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/heart')
+    expect($('lyrics-picture-download').getAttribute('href')).toBe('/api/songs/song-1/lyrics/heart')
+    $('btn-lyrics-spiral').click()
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/spiral')
   })
 
   it('plays the slideshow when the gift has one, and hides an empty note', async () => {
@@ -181,6 +188,13 @@ describe('opening a gift', () => {
     await flush()
     expect(visible('panel-show')).toBe(true)
     expect(text('show-title-text')).toBe('Dana’s Day')
+    // The song's lyrics picture comes along, under the slideshow and above its buttons.
+    expect($('lyrics-card').parentElement.id).toBe('panel-show')
+    expect($('lyrics-card').nextElementSibling).toBe($('panel-show').lastElementChild)
+    expect($('lyrics-card').nextElementSibling.classList.contains('action-row')).toBe(true)
+    expect(visible('lyrics-picture')).toBe(true)
+    expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/heart')
+    expect(visible('lyrics-picture-download')).toBe(true)
   })
 
   it('says so when the gift is gone or can’t be fetched', async () => {

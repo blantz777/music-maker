@@ -103,7 +103,8 @@ that header is what tells an outside visitor from the home network.
 A finished song has "Send as a gift": a page of its own for the person it is for
 (`/?gift=<id>`). It opens on a card with their name, who it is from and an optional note; "Open
 your gift" then plays the song (cover, player, lyrics), or one of the song's own slideshows when
-one was chosen. The form offers the song's slideshows, or to make one first; a song's slideshow
+one was chosen; either way the song's lyrics are there as a picture, in a heart, with the record a
+click away. The form offers the song's slideshows, or to make one first; a song's slideshow
 has the same button. With `music-maker.public-url` set (`https://www.blantz.net/music`), the link
 starts there and opens for anyone, wherever the gift was made; without it the link is the address
 of the page it was made on. A gift only points at its song and slideshow (`GiftStore`,
@@ -126,7 +127,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish, or when their song is deleted or renamed. |
 | `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps the newest `music-maker.max-songs` (100, everyone's together); saving a song deletes the oldest past that. Renames and removes a song. |
 | `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
-| `LyricsPicture`, `LyricsPictureController` | A song's lyrics as a picture to print (1600x2000 PNG, the title under it): `GET /api/songs/{id}/lyrics/heart` sets them row by row inside a heart, in capitals, at the largest type that lets the whole song in, with little hearts filling what is left of the tip; `.../lyrics/spiral` winds them like a record's groove from the rim in to a red label. Drawn in Java2D when asked for (about a second for the heart), by no model, so every word is the song's own; nothing is kept. Where each word goes (`fill`, `wind`) is worked out apart from the drawing, from how wide the face sets a text at size 1, so it is tested without a font. |
+| `LyricsPicture`, `LyricsPictureController` | A song's lyrics as a picture to print (1600x2000 PNG, the title under it): `GET /api/songs/{id}/lyrics/heart` sets them row by row inside a heart, in capitals, at the largest type that lets the whole song in, with little hearts filling what is left of the tip; `.../lyrics/spiral` winds them like a record's groove from the rim in to a red label. Drawn in Java2D when asked for (about a second for the heart), by no model, so every word is the song's own; nothing is kept. Where each word goes (`fill`, `wind`) is worked out apart from the drawing, from how wide the face sets a text at size 1, so it is tested without a font. The page shows it on a card under the song's lyrics (`lyricsCard` in `app.js`); a gift page shows the heart without being asked, and a gift that plays a slideshow has the card under the slideshow. |
 | `Makers` | Who made each song and slideshow, and so who may rename or delete it: the visitor of the current request (key, name, whether it came straight from the home network), a file per creation, and which of a maker's own give way to a new one. |
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
 | `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
