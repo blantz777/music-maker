@@ -1,11 +1,7 @@
 package com.lantz.musicmaker;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lantz.appcommons.ArtPainter;
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import org.springframework.stereotype.Service;
 
@@ -36,24 +32,15 @@ public class ArtClient {
     }
   }
 
-  private final MusicMakerProperties props;
-  private final ObjectMapper mapper;
-  private final HttpClient http;
+  private final ArtPainter painter;
 
   /**
    * Creates the client.
    *
    * @param props where the router's art endpoint is
-   * @param mapper the shared Jackson mapper
    */
-  public ArtClient(final MusicMakerProperties props, final ObjectMapper mapper) {
-    this.props = props;
-    this.mapper = mapper;
-    this.http =
-        HttpClient.newBuilder()
-            .version(HttpClient.Version.HTTP_1_1)
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+  public ArtClient(final MusicMakerProperties props) {
+    this.painter = new ArtPainter(props.artUrl(), Duration.ofSeconds(props.artTimeoutSeconds()));
   }
 
   /**
@@ -67,26 +54,6 @@ public class ArtClient {
    */
   public byte[] paint(final Kind kind, final String prompt)
       throws IOException, InterruptedException {
-    final String body =
-        mapper.writeValueAsString(
-            mapper
-                .createObjectNode()
-                .put("kind", kind.id)
-                .put("prompt", prompt)
-                .put("width", kind.width)
-                .put("height", kind.height));
-    final HttpResponse<byte[]> res =
-        http.send(
-            HttpRequest.newBuilder(URI.create(props.artUrl()))
-                .timeout(Duration.ofSeconds(props.artTimeoutSeconds()))
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build(),
-            HttpResponse.BodyHandlers.ofByteArray());
-    if (res.statusCode() != 200) {
-      throw new IOException("art error: HTTP " + res.statusCode() + " from the router");
-    }
-    if (res.body().length == 0) throw new IOException("art error: no picture");
-    return res.body();
+    return painter.paint(ArtPainter.Picture.of(kind.id, prompt, kind.width, kind.height));
   }
 }

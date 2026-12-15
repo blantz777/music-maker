@@ -6,11 +6,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.lantz.musicmaker.TestNet.LOOPBACK;
+import static com.lantz.appcommons.testing.TestNet.LOOPBACK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import java.io.IOException;
@@ -31,8 +30,7 @@ class ArtClientTest {
     wireMock.start();
     client =
         new ArtClient(
-            Songs.props("u", "m", "http://" + LOOPBACK + ":" + wireMock.port() + "/art", "x"),
-            new ObjectMapper());
+            Songs.props("u", "m", "http://" + LOOPBACK + ":" + wireMock.port() + "/art", "x"));
   }
 
   @AfterEach

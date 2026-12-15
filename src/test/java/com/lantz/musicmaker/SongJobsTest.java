@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.lantz.appcommons.testing.DirectExecutorService;
 import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import java.time.Clock;

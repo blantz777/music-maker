@@ -1,7 +1,7 @@
 package com.lantz.musicmaker;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
-import static com.lantz.musicmaker.TestNet.LOOPBACK;
+import static com.lantz.appcommons.testing.TestNet.LOOPBACK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

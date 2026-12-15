@@ -7,6 +7,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.lantz.appcommons.GuardedFetcher;
+import com.lantz.appcommons.Makers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -31,7 +33,7 @@ class ShowControllerTest {
   @TempDir Path dir;
 
   private final ShowJobs jobs = mock(ShowJobs.class);
-  private final AudioFetcher fetcher = mock(AudioFetcher.class);
+  private final GuardedFetcher fetcher = mock(GuardedFetcher.class);
   private final Makers makers = mock(Makers.class);
   private ShowStore store;
   private ShowController controller;
@@ -183,7 +185,7 @@ class ShowControllerTest {
 
     final ShowJobs other = mock(ShowJobs.class);
     when(fetcher.fetch(any(), any()))
-        .thenThrow(new AudioFetcher.Refused("That link isn’t on the public internet."));
+        .thenThrow(new GuardedFetcher.Refused("That link isn’t on the public internet."));
     final ResponseEntity<Map<String, String>> res =
         new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));

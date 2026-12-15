@@ -59,7 +59,7 @@ A slideshow plays pictures along with a recording, each fading into the next wit
 form asks one question per page, as the song's does: its name, its song (skipped when it was
 opened from a Music Maker song), its pictures. The recording is a kept song, "My own song" (any
 audio file you upload) or "A song from a link": the server downloads a link itself (`audioUrl`,
-`AudioFetcher`), and because the page is open to anyone it only follows `http(s)` links to public
+app-commons' `GuardedFetcher`), and because the page is open to anyone it only follows `http(s)` links to public
 addresses, never to this machine or the home network, checks every redirect the same way, and
 stops at 100 MB. A link has to point at the audio file itself, not at a page that plays it. A
 slideshow without a title takes its song's, or its recording's file name ("Road_trip.m4a" is
@@ -136,7 +136,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `Question` | One question to `brainiac`: the router's chat route leaves out a client's system message and shares one conversation per caller per hour, so the rules go at the top of the question and each question is a conversation of its own (`metadata.user_id`). Used for lyrics, scene plans and the cast list. |
 | `WaitingLine` | The line painted slideshows wait in: whose turn it is, and how many slideshows and pictures are ahead of each. In memory only: a restart empties it, as it ends the jobs. |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST` with `audio`, `audioUrl` or `songId`; list with `by` and `mine`; state with the timeline; rename, delete; audio, slides, video). |
-| `AudioFetcher` | Downloads a slideshow's recording from a link: public `http(s)` addresses only, every redirect checked, at most 100 MB. |
+| `Shared` | Makes Music Maker's beans from the shared library (`com.lantz:app-commons`): `Makers`, and the `GuardedFetcher` that downloads a slideshow's recording from a link: public `http(s)` addresses only, every redirect checked, at most 100 MB. |
 | `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |
 | `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |
 | `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |

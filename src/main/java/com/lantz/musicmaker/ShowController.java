@@ -1,5 +1,7 @@
 package com.lantz.musicmaker;
 
+import com.lantz.appcommons.GuardedFetcher;
+import com.lantz.appcommons.Makers;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,7 +48,7 @@ public class ShowController {
   private final ShowJobs jobs;
   private final ShowStore store;
   private final MusicMakerProperties props;
-  private final AudioFetcher fetcher;
+  private final GuardedFetcher fetcher;
   private final Makers makers;
   private final String publicUrl;
 
@@ -67,7 +69,7 @@ public class ShowController {
       final ShowJobs jobs,
       final ShowStore store,
       final MusicMakerProperties props,
-      final AudioFetcher fetcher,
+      final GuardedFetcher fetcher,
       final Makers makers,
       @Value("${music-maker.public-url:}") final String publicUrl) {
     this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
@@ -118,7 +120,7 @@ public class ShowController {
       recording = store.upload();
       try {
         name = fetcher.fetch(link, recording).getPath();
-      } catch (AudioFetcher.Refused e) {
+      } catch (GuardedFetcher.Refused e) {
         Files.deleteIfExists(recording);
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
       }
