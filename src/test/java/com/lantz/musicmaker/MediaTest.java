@@ -79,6 +79,8 @@ class MediaTest {
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             "/a/in.m4a",
             "-vn",
@@ -101,6 +103,8 @@ class MediaTest {
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             "/a/in.png",
             "-vf",
@@ -130,6 +134,8 @@ class MediaTest {
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             "/a/in.heic",
             "-filter_complex",
@@ -171,6 +177,8 @@ class MediaTest {
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             "/a/s.mp3",
             "-i",
@@ -235,12 +243,14 @@ class MediaTest {
     media.video(slides, Timeline.of(28, 2), Path.of("/s/audio.mp3"), Path.of("/s/out.mp4"));
     final List<String> command = ran(Media.SLOW);
     // 2 pictures over 28 s: two rounds, 4 segments of 7.75 s, each starting 6.75 s after the last.
-    assertThat(command.subList(0, 14))
+    assertThat(command.subList(0, 16))
         .containsExactly(
             "/opt/homebrew/bin/ffmpeg",
             "-y",
             "-v",
             "error",
+            "-protocol_whitelist",
+            "file,pipe",
             "-i",
             "/s/0.jpg",
             "-i",
@@ -251,8 +261,8 @@ class MediaTest {
             "/s/1.jpg",
             "-i",
             "/s/audio.mp3");
-    assertThat(command.get(14)).isEqualTo("-filter_complex");
-    assertThat(command.get(15))
+    assertThat(command.get(16)).isEqualTo("-filter_complex");
+    assertThat(command.get(17))
         .isEqualTo(
             Media.picture(0, 7.75, 0)
                 + Media.picture(1, 7.75, 1)
@@ -261,7 +271,7 @@ class MediaTest {
                 + "[x1][v2]xfade=transition=fade:duration=1.000:offset=13.500[x2];"
                 + Media.picture(3, 7.75, 0)
                 + "[x2][v3]xfade=transition=fade:duration=1.000:offset=20.250[x3]");
-    assertThat(command.subList(16, command.size()))
+    assertThat(command.subList(18, command.size()))
         .containsExactly(
             "-map",
             "[x3]",
@@ -292,7 +302,7 @@ class MediaTest {
     media.video(
         List.of(Path.of("/s/0.jpg")), Timeline.of(5, 1), Path.of("/s/a.mp3"), Path.of("/s/o.mp4"));
     final List<String> command = ran(Media.SLOW);
-    assertThat(command.get(9)).isEqualTo(Media.picture(0, 5, 0).replaceAll(";$", ""));
+    assertThat(command.get(11)).isEqualTo(Media.picture(0, 5, 0).replaceAll(";$", ""));
     assertThat(command).containsSequence("-map", "[v0]", "-map", "1:a").contains("5.000");
   }
 
@@ -370,5 +380,69 @@ class MediaTest {
             Duration.ofMinutes(1))
         .output()
         .strip();
+  }
+
+  @Test
+  void aTextFileIsNeverARecordingOrAPicture(@TempDir final Path dir) throws Exception {
+    // A playlist is text, and to ffmpeg a list of other files and addresses to read instead.
+    final Path playlist =
+        Files.writeString(dir.resolve("a.mp3"), "#EXTM3U\n#EXTINF:1,\n/etc/passwd\n");
+    final Path concat =
+        Files.writeString(dir.resolve("b.jpg"), "ffconcat version 1.0\r\nfile\t'/etc/hosts'\n");
+    final Path accented = Files.writeString(dir.resolve("c.m3u8"), "\uFEFF#EXTM3U\ncaf\u00e9.ts\n");
+    assertThat(Media.text(playlist)).isTrue();
+    assertThat(Media.text(concat)).isTrue();
+    assertThat(Media.text(accented)).isTrue();
+    assertThatThrownBy(() -> media.writeMp3(playlist, dir.resolve("out.mp3")))
+        .isInstanceOf(IOException.class)
+        .hasMessage("a.mp3 is text, not a recording or picture");
+    assertThatThrownBy(() -> media.writeJpeg(concat, dir.resolve("out.jpg"), 100))
+        .isInstanceOf(IOException.class)
+        .hasMessage("b.jpg is text, not a recording or picture");
+    org.mockito.Mockito.verifyNoInteractions(commands);
+  }
+
+  @Test
+  void aFileWithAControlCharacterInItsHeadIsNotText(@TempDir final Path dir) throws Exception {
+    // An MP3's tag, a JPEG, a delete character, a lone escape: each has a byte no text has.
+    final byte[][] heads = {
+      {'I', 'D', '3', 3, 0, 0},
+      {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x1F},
+      {'a', 0x7F},
+      {0x1B},
+      {'a', 0x08},
+      {'a', 0x0B}
+    };
+    for (final byte[] head : heads) {
+      assertThat(Media.text(Files.write(dir.resolve("f"), head))).isFalse();
+    }
+    // Only the head is looked at: text that long is text whatever follows.
+    final byte[] longText = new byte[Media.HEAD + 1];
+    java.util.Arrays.fill(longText, (byte) 'a');
+    longText[Media.HEAD] = 0;
+    assertThat(Media.text(Files.write(dir.resolve("f"), longText))).isTrue();
+    longText[Media.HEAD - 1] = 0;
+    assertThat(Media.text(Files.write(dir.resolve("f"), longText))).isFalse();
+    // The edges of what counts: a space and a tilde are text, as are tab, line feed and return.
+    assertThat(Media.text(Files.write(dir.resolve("f"), new byte[] {' ', '~', 9, 10, 13})))
+        .isTrue();
+    // Nothing to go by: ffmpeg is left to say what is wrong.
+    assertThat(Media.text(Files.write(dir.resolve("f"), new byte[0]))).isFalse();
+    assertThat(Media.text(dir.resolve("missing"))).isFalse();
+  }
+
+  @Test
+  void ffmpegMayOpenOnlyLocalFilesForItsFirstInput() throws Exception {
+    answers(0, "");
+    media.writeMp3(Path.of("/a/in.m4a"), Path.of("/a/out.mp3"));
+    assertThat(ran(Media.QUICK))
+        .startsWith(
+            "/opt/homebrew/bin/ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i");
   }
 }

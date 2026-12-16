@@ -43,7 +43,14 @@ class ShowControllerTest {
     store = new ShowStore(dir, 3);
     // At most 5 photos.
     controller =
-        new ShowController(jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "");
+        new ShowController(
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            Songs.open(makers),
+            "");
     when(jobs.submit(any())).thenReturn("id-1");
     when(makers.may(any())).thenReturn(true);
     when(makers.by(any())).thenReturn("Ann");
@@ -119,7 +126,14 @@ class ShowControllerTest {
 
     final ShowJobs other = mock(ShowJobs.class);
     when(other.submit(any())).thenReturn("id-2");
-    new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
+    new ShowController(
+            other,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            Songs.open(makers),
+            "")
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
     verify(other).submit(both.capture());
@@ -136,7 +150,13 @@ class ShowControllerTest {
             final ShowJobs other = mock(ShowJobs.class);
             when(other.submit(any())).thenReturn("id-3");
             new ShowController(
-                    other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
+                    other,
+                    store,
+                    Songs.props("l", "m", dir.toString()),
+                    fetcher,
+                    makers,
+                    Songs.open(makers),
+                    "")
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
                 ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -187,7 +207,14 @@ class ShowControllerTest {
     when(fetcher.fetch(any(), any()))
         .thenThrow(new GuardedFetcher.Refused("That link isn’t on the public internet."));
     final ResponseEntity<Map<String, String>> res =
-        new ShowController(other, store, Songs.props("l", "m", dir.toString()), fetcher, makers, "")
+        new ShowController(
+                other,
+                store,
+                Songs.props("l", "m", dir.toString()),
+                fetcher,
+                makers,
+                Songs.open(makers),
+                "")
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
     assertThat(res.getBody()).containsEntry("error", "That link isn’t on the public internet.");
@@ -330,6 +357,7 @@ class ShowControllerTest {
             Songs.props("l", "m", dir.toString()),
             fetcher,
             makers,
+            Songs.open(makers),
             " https://example.com/music/ ");
     assertThat(open.show(ID).getBody())
         .containsEntry("link", "https://example.com/music/?show=" + ID);
@@ -392,5 +420,66 @@ class ShowControllerTest {
     store.save(new Show(ID, "?!", "", 28.0, 3, false, NOW));
     assertThat(controller.video(ID).getHeaders().getFirst("Content-Disposition"))
         .isEqualTo("attachment; filename=\"slideshow.mp4\"");
+  }
+
+  @Test
+  void aSlideshowTheGateRefusesKeepsNoUploadAndFetchesNoLink() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final ShowController held =
+        new ShowController(
+            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+    keep();
+    when(jobs.unfinished()).thenReturn(List.of("j1"));
+    when(makers.past(List.of(ID))).thenReturn(List.of(ID));
+    // One kept and given up, one in the making: one held, of three.
+    when(gate.start(List.of("j1"), 1, 3)).thenReturn(FairShare.YOURS);
+    final ResponseEntity<Map<String, String>> uploaded =
+        held.create("T", "", file("a.mp3", 1), "", List.of(file("a.jpg", 2)));
+    assertThat(uploaded.getStatusCode().value()).isEqualTo(429);
+    assertThat(uploaded.getBody()).containsExactly(Map.entry("error", FairShare.YOURS));
+    assertThat(
+            held.create("T", "", null, "https://example.com/a.mp3", "", null)
+                .getStatusCode()
+                .value())
+        .isEqualTo(429);
+    assertThat(dir.resolve("tmp")).doesNotExist();
+    org.mockito.Mockito.verifyNoInteractions(fetcher);
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).submit(any());
+    // Nothing of the maker's own was dropped for a slideshow that was not started.
+    assertThat(store.find(ID)).isPresent();
+  }
+
+  @Test
+  void aSlideshowWithNothingToPlayIsRefusedBeforeTheGateCountsIt() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final ShowController held =
+        new ShowController(
+            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+    assertThat(held.create("T", "", null, "", null).getStatusCode().value()).isEqualTo(400);
+    org.mockito.Mockito.verifyNoInteractions(gate);
+  }
+
+  @Test
+  void onlySoManyVideosWaitToBeMade() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final ShowController held =
+        new ShowController(
+            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+    keep();
+    when(jobs.film(ID)).thenReturn(true);
+    when(jobs.filming()).thenReturn(3);
+    when(gate.film(3)).thenReturn(FairShare.BUSY);
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.NONE);
+    final ResponseEntity<Map<String, Object>> refused = held.film(ID);
+    assertThat(refused.getStatusCode().value()).isEqualTo(429);
+    assertThat(refused.getBody()).containsExactly(Map.entry("error", FairShare.BUSY));
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).film(any());
+    // One that isn't kept is still "no such slideshow", whatever waits.
+    assertThat(held.film("nope").getStatusCode().value()).isEqualTo(404);
+    // One being made, or made already, is answered as before: asking again costs nothing.
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.MAKING);
+    assertThat(held.film(ID).getStatusCode().value()).isEqualTo(202);
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.READY);
+    assertThat(held.film(ID).getStatusCode().value()).isEqualTo(202);
   }
 }

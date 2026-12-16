@@ -584,6 +584,9 @@ describe('the video', () => {
     })
     $('btn-show-video').click()
     await flush()
+    expect(calls(fetchMock, 'POST', '/api/shows/show-1/video')[0][1].headers).toEqual({
+      'X-Maker-Key': expect.stringMatching(/^[0-9A-Za-z-]{16,100}$/), 'X-Maker-Name': '',
+    })
     expect(visible('btn-show-video')).toBe(false)
     expect(text('show-video-note')).toContain('Making the video')
     expect(visible('show-video-link')).toBe(false)

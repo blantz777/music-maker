@@ -5,6 +5,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -59,8 +60,8 @@ public class SongJobs {
    * @param stage where it is
    * @param title the song's title, once the lyrics are written
    * @param lyrics the lyrics, once written
-   * @param error a plain sentence, once {@link Stage#ERROR}
-   * @param detail the technical message, once {@link Stage#ERROR}
+   * @param error a plain sentence, once {@link Stage#ERROR}; what went wrong technically is in the
+   *     log only, since it names hosts and files that are nobody else's business
    * @param finishedAt when it finished or failed
    */
   public record Job(
@@ -69,7 +70,6 @@ public class SongJobs {
       @Nullable String title,
       @Nullable String lyrics,
       @Nullable String error,
-      @Nullable String detail,
       @Nullable Instant finishedAt) {}
 
   private static final Logger log = LoggerFactory.getLogger(SongJobs.class);
@@ -130,9 +130,18 @@ public class SongJobs {
     final Instant cutoff = clock.instant().minus(RETENTION);
     jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
     final String id = UUID.randomUUID().toString();
-    jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null, null));
+    jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null));
     executor.execute(() -> make(id, request));
     return id;
+  }
+
+  /**
+   * The songs in the making: started, and neither kept nor failed yet.
+   *
+   * @return their ids
+   */
+  public List<String> unfinished() {
+    return jobs.values().stream().filter(j -> j.finishedAt() == null).map(Job::id).toList();
   }
 
   /**
@@ -155,7 +164,7 @@ public class SongJobs {
     if (job != null) return Optional.of(job);
     return store
         .find(id)
-        .map(s -> new Job(s.id(), Stage.DONE, s.title(), s.lyrics(), null, null, s.created()));
+        .map(s -> new Job(s.id(), Stage.DONE, s.title(), s.lyrics(), null, s.created()));
   }
 
   private void make(final String id, final SongRequest request) {
@@ -164,7 +173,7 @@ public class SongJobs {
     try {
       lyrics = writer.write(request);
       stage = Stage.MUSIC;
-      jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null, null));
+      jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null));
       final String style = SongSound.style(request);
       final byte[] mp3 =
           music.compose(
@@ -175,7 +184,7 @@ public class SongJobs {
       final Instant now = clock.instant();
       final Song song = new Song(id, lyrics.title(), lyrics.text(), style, request, now);
       store.save(song, mp3);
-      jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, null, now));
+      jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, now));
       covers.start(song);
       log.info("SongJobs: {} done, \"{}\", {} bytes", id, lyrics.title(), mp3.length);
     } catch (InterruptedException e) {
@@ -197,7 +206,6 @@ public class SongJobs {
             lyrics.title(),
             lyrics.text(),
             explain(stage, e, detail),
-            detail,
             clock.instant()));
   }
 

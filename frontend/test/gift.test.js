@@ -60,6 +60,9 @@ describe('sending a song as a gift', () => {
     expect(JSON.parse(calls(fetchMock, 'POST', '/api/gifts')[0][1].body)).toEqual({
       songId: 'song-1', showId: 'show-1', from: 'Your brother', note: 'Happy birthday!',
     })
+    expect(calls(fetchMock, 'POST', '/api/gifts')[0][1].headers).toEqual({
+      'Content-Type': 'application/json', 'X-Maker-Key': expect.stringMatching(/^[0-9A-Za-z-]{16,100}$/), 'X-Maker-Name': '',
+    })
     expect(visible('gift-form')).toBe(false)
     expect(visible('gift-made')).toBe(true)
     expect($('gift-link').value).toBe(`${window.location.origin}/?gift=g1`)

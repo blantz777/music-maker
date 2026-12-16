@@ -189,7 +189,7 @@ async function hear(button) {
   try {
     const res = await fetch(api('api/sounds'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: maker({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ name: answers[who], soundsLike: sounds }),
     })
     if (res.ok) {

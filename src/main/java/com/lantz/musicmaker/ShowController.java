@@ -50,6 +50,7 @@ public class ShowController {
   private final MusicMakerProperties props;
   private final GuardedFetcher fetcher;
   private final Makers makers;
+  private final FairShare gate;
   private final String publicUrl;
 
   /**
@@ -60,6 +61,7 @@ public class ShowController {
    * @param props how many photos one slideshow takes
    * @param fetcher downloads a recording given as a link
    * @param makers knows who made each slideshow
+   * @param gate decides whether a visitor may make one more
    * @param publicUrl where Music Maker is reached from outside the home network ({@code
    *     music-maker.public-url}), which a slideshow's link to share then starts with; blank for
    *     none
@@ -71,8 +73,10 @@ public class ShowController {
       final MusicMakerProperties props,
       final GuardedFetcher fetcher,
       final Makers makers,
+      final FairShare gate,
       @Value("${music-maker.public-url:}") final String publicUrl) {
     this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
+    this.gate = gate;
     this.makers = makers;
     this.fetcher = fetcher;
     this.jobs = jobs;
@@ -91,7 +95,9 @@ public class ShowController {
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
    *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
-   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing; 429 {@code
+   *     {"error"}} when the visitor has had their share, too many slideshows are in the making, or
+   *     as many as are kept are kept
    * @throws IOException if an upload can't be kept
    */
   @PostMapping
@@ -111,6 +117,16 @@ public class ShowController {
     final String song = upload || !link.isEmpty() ? "" : songId.strip();
     final String problem = problem(!song.isEmpty() || upload || !link.isEmpty(), given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    // Asked before a link is fetched or an upload kept, so that a refusal costs nothing.
+    final List<String> all = store.list().stream().map(Show::id).toList();
+    final List<String> unfinished = jobs.unfinished();
+    // A maker keeps only so many: their oldest make room, never someone else's.
+    final List<String> past = makers.past(all);
+    final String refused =
+        gate.start(unfinished, all.size() - past.size() + unfinished.size(), store.most());
+    if (refused != null) {
+      return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
+    }
     Path recording = null;
     String name = null;
     if (upload) {
@@ -129,8 +145,7 @@ public class ShowController {
     for (final MultipartFile photo : given) kept.add(keep(photo));
     final ShowJobs.Request request =
         new ShowJobs.Request(titled(title, name), song, recording, described, kept);
-    // A maker keeps only so many: their oldest make room, never someone else's.
-    for (final String old : makers.past(store.list().stream().map(Show::id).toList())) {
+    for (final String old : past) {
       store.remove(old);
       jobs.forget(old);
       makers.forget(old);
@@ -287,10 +302,15 @@ public class ShowController {
    * Starts making a slideshow's MP4.
    *
    * @param id the slideshow's id
-   * @return 202 {@code {"video"}} (making, or ready already); 404 if there is no such slideshow
+   * @return 202 {@code {"video"}} (making, or ready already); 404 if there is no such slideshow;
+   *     429 {@code {"error"}} when too many MP4s are waiting to be made
    */
   @PostMapping("/{id}/video")
   public ResponseEntity<Map<String, Object>> film(@PathVariable final String id) {
+    final String refused = jobs.video(id) == ShowJobs.Video.NONE ? gate.film(jobs.filming()) : null;
+    if (refused != null && store.find(id).isPresent()) {
+      return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
+    }
     if (!jobs.film(id)) return ResponseEntity.notFound().build();
     return ResponseEntity.accepted().body(Map.of("video", jobs.video(id)));
   }

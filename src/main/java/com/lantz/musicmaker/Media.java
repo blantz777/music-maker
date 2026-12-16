@@ -1,6 +1,8 @@
 package com.lantz.musicmaker;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -32,6 +34,12 @@ public class Media {
 
   /** How long the MP4 may take. */
   static final Duration SLOW = Duration.ofMinutes(20);
+
+  /** What ffmpeg may open while it reads an input. */
+  static final String PROTOCOLS = "file,pipe";
+
+  /** How much of a file is looked at to tell text from a recording or a picture. */
+  static final int HEAD = 512;
 
   private final MusicMakerProperties props;
   private final Commands commands;
@@ -88,6 +96,7 @@ public class Media {
    * @throws InterruptedException if the wait is interrupted
    */
   public void writeMp3(final Path in, final Path mp3) throws IOException, InterruptedException {
+    refuseText(in);
     ffmpeg(
         QUICK,
         "-i",
@@ -113,6 +122,7 @@ public class Media {
    */
   public void writeJpeg(final Path in, final Path jpeg, final int side)
       throws IOException, InterruptedException {
+    refuseText(in);
     final String scale =
         "scale='min(" + side + ",iw)':'min(" + side + ",ih)':force_original_aspect_ratio=decrease";
     try {
@@ -328,9 +338,42 @@ public class Media {
         + "];";
   }
 
+  /**
+   * Whether a file is text. No recording or picture is, and to ffmpeg a text file can be a
+   * playlist: a list of other files and addresses to read in its place, which a visitor's upload
+   * must never be.
+   *
+   * @param file the file
+   * @return true if its first {@value #HEAD} bytes hold no control character but line ends and
+   *     tabs; false for an empty file or one that can't be read (ffmpeg says what is wrong with it)
+   */
+  static boolean text(final Path file) {
+    final byte[] head = new byte[HEAD];
+    final int read;
+    try (InputStream in = Files.newInputStream(file)) {
+      read = in.readNBytes(head, 0, HEAD);
+    } catch (IOException e) {
+      return false;
+    }
+    for (int i = 0; i < read; i++) {
+      final int b = head[i] & 0xFF;
+      final boolean space = b == '\t' || b == '\n' || b == '\r';
+      if (b == 0x7F || (b < 0x20 && !space)) return false;
+    }
+    return read > 0;
+  }
+
+  private static void refuseText(final Path in) throws IOException {
+    if (text(in)) throw new IOException(in.getFileName() + " is text, not a recording or picture");
+  }
+
   private void ffmpeg(final Duration timeout, final String... args)
       throws IOException, InterruptedException {
-    final List<String> command = new ArrayList<>(List.of(props.ffmpeg(), "-y", "-v", "error"));
+    // The first input is the visitor's file wherever there is one: it may open local files and
+    // nothing else (no web address, no list of other sources).
+    final List<String> command =
+        new ArrayList<>(
+            List.of(props.ffmpeg(), "-y", "-v", "error", "-protocol_whitelist", PROTOCOLS));
     command.addAll(List.of(args));
     final Commands.Result result = commands.run(command, timeout);
     if (result.exit() != 0) {

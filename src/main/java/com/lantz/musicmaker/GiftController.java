@@ -32,6 +32,7 @@ public class GiftController {
   private final GiftStore gifts;
   private final SongStore songs;
   private final ShowStore shows;
+  private final FairShare gate;
   private final String publicUrl;
   private final Clock clock;
 
@@ -41,6 +42,7 @@ public class GiftController {
    * @param gifts keeps the gift pages
    * @param songs the songs given
    * @param shows their slideshows
+   * @param gate says how many gift pages are kept
    * @param publicUrl where Music Maker is reached from outside the home network ({@code
    *     music-maker.public-url}), which gift links then start with; blank for none
    */
@@ -49,16 +51,19 @@ public class GiftController {
       final GiftStore gifts,
       final SongStore songs,
       final ShowStore shows,
+      final FairShare gate,
       @Value("${music-maker.public-url:}") final String publicUrl) {
-    this(gifts, songs, shows, publicUrl, Clock.systemUTC());
+    this(gifts, songs, shows, gate, publicUrl, Clock.systemUTC());
   }
 
   GiftController(
       final GiftStore gifts,
       final SongStore songs,
       final ShowStore shows,
+      final FairShare gate,
       final String publicUrl,
       final Clock clock) {
+    this.gate = gate;
     this.gifts = gifts;
     this.songs = songs;
     this.shows = shows;
@@ -107,6 +112,9 @@ public class GiftController {
             clean(request.note(), NOTE_MAX),
             clock.instant());
     gifts.save(gift);
+    // A gift is a small file anyone may make: the ones whose song is gone go, and the oldest
+    // past the limit.
+    gifts.prune(g -> songs.find(g.songId()).isPresent(), gate.gifts());
     // With a public address the link opens for anyone, wherever the gift was made; without one
     // the page makes the link from its own address.
     final Map<String, String> made = new LinkedHashMap<>();

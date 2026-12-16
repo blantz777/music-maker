@@ -559,4 +559,84 @@ class ShowJobsTest {
     queued.get(0).run();
     assertThat(slow.video(id)).isEqualTo(ShowJobs.Video.READY);
   }
+
+  @Test
+  void aSlideshowIsInTheMakingUntilItIsKeptOrFails() throws Exception {
+    final List<Runnable> queued = new ArrayList<>();
+    final ExecutorService later = mock(ExecutorService.class);
+    doAnswer(call -> queued.add(call.getArgument(0))).when(later).execute(any());
+    final ShowJobs slow = jobs(later);
+    final String first =
+        slow.submit(
+            new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    final String second = slow.submit(new ShowJobs.Request("T", "", null, "", List.of()));
+    assertThat(slow.unfinished()).containsExactlyInAnyOrder(first, second);
+    queued.get(0).run();
+    assertThat(slow.unfinished()).containsExactly(second);
+    // The second has no audio and fails.
+    queued.get(1).run();
+    assertThat(slow.unfinished()).isEmpty();
+  }
+
+  @Test
+  void theVideosAskedForAreCountedUntilEachIsMade() throws Exception {
+    final String a =
+        jobs.submit(
+            new ShowJobs.Request("A", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    final String b =
+        jobs.submit(
+            new ShowJobs.Request("B", "", upload("b.mp3", 1), "", List.of(upload("b.jpg", 2))));
+    final List<Runnable> queued = new ArrayList<>();
+    final ExecutorService later = mock(ExecutorService.class);
+    doAnswer(call -> queued.add(call.getArgument(0))).when(later).execute(any());
+    final ShowJobs slow = jobs(later);
+    assertThat(slow.filming()).isZero();
+    slow.film(a);
+    slow.film(b);
+    assertThat(slow.filming()).isEqualTo(2);
+    queued.get(0).run();
+    assertThat(slow.filming()).isEqualTo(1);
+    queued.get(1).run();
+    assertThat(slow.filming()).isZero();
+  }
+
+  @Test
+  void oneVideoIsMadeAtATime() throws Exception {
+    final String a =
+        jobs.submit(
+            new ShowJobs.Request("A", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 2))));
+    final String b =
+        jobs.submit(
+            new ShowJobs.Request("B", "", upload("b.mp3", 1), "", List.of(upload("b.jpg", 2))));
+    final java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+    final java.util.concurrent.CountDownLatch finish = new java.util.concurrent.CountDownLatch(1);
+    final java.util.concurrent.atomic.AtomicInteger together =
+        new java.util.concurrent.atomic.AtomicInteger();
+    final java.util.concurrent.atomic.AtomicInteger most =
+        new java.util.concurrent.atomic.AtomicInteger();
+    doAnswer(
+            call -> {
+              most.accumulateAndGet(together.incrementAndGet(), Math::max);
+              started.countDown();
+              finish.await();
+              together.decrementAndGet();
+              return Files.write(call.<Path>getArgument(3), new byte[] {4});
+            })
+        .when(media)
+        .video(any(), any(), any(), any());
+    try (ExecutorService threads =
+        java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      final ShowJobs real = jobs(threads);
+      real.film(a);
+      real.film(b);
+      assertThat(started.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      // The other one is asked for and waits its turn.
+      Thread.sleep(100);
+      assertThat(real.filming()).isEqualTo(2);
+      assertThat(together.get()).isEqualTo(1);
+      finish.countDown();
+    }
+    assertThat(most.get()).isEqualTo(1);
+    verify(media, times(2)).video(any(), any(), any(), any());
+  }
 }

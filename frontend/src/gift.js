@@ -2,7 +2,7 @@
 // for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
 // with who it is for and from and the maker's note, then plays the song or the slideshow.
 
-import { api, el, escHtml, panel } from './ui.js'
+import { api, el, escHtml, maker, panel } from './ui.js'
 
 let hooks = {}
 let song = null
@@ -57,7 +57,7 @@ async function make(e) {
   try {
     const res = await fetch(api('api/gifts'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: maker({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         songId: song.id, showId: chosen, from: el('gift-from').value, note: el('gift-note').value,
       }),

@@ -123,6 +123,10 @@ describe('the questions', () => {
       await flush()
       const post = calls(fetchMock, 'POST', '/api/sounds')[0][1]
       expect(JSON.parse(post.body)).toEqual({ name: 'Siobhan', soundsLike: '' })
+      // The server makes nothing for a browser that doesn't say who it is.
+      expect(post.headers).toEqual({
+        'Content-Type': 'application/json', 'X-Maker-Key': expect.stringMatching(/^[0-9A-Za-z-]{16,100}$/), 'X-Maker-Name': '',
+      })
       expect(URL.createObjectURL).toHaveBeenCalledWith('the-clip')
       expect(Audio).toHaveBeenCalledWith('blob:clip')
       expect(play).toHaveBeenCalledTimes(1)

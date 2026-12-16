@@ -28,7 +28,13 @@ class GiftControllerTest {
   private final SongStore songs = mock(SongStore.class);
   private final ShowStore shows = mock(ShowStore.class);
   private final GiftController controller =
-      new GiftController(gifts, songs, shows, " ", Clock.fixed(NOW, ZoneOffset.UTC));
+      new GiftController(
+          gifts,
+          songs,
+          shows,
+          Songs.open(mock(com.lantz.appcommons.Makers.class)),
+          " ",
+          Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void setUp() {
@@ -65,7 +71,12 @@ class GiftControllerTest {
   void withAPublicAddressTheLinkStartsThere() throws Exception {
     final GiftController open =
         new GiftController(
-            gifts, songs, shows, " https://example.com/music/ ", Clock.fixed(NOW, ZoneOffset.UTC));
+            gifts,
+            songs,
+            shows,
+            Songs.open(mock(com.lantz.appcommons.Makers.class)),
+            " https://example.com/music/ ",
+            Clock.fixed(NOW, ZoneOffset.UTC));
     final Map<String, String> made =
         open.create(new GiftController.Request(SONG, null, null, null)).getBody();
     assertThat(made)
@@ -134,5 +145,18 @@ class GiftControllerTest {
     assertThat(controller.gift(GIFT).getStatusCode().value()).isEqualTo(404);
     when(gifts.find(GIFT)).thenReturn(Optional.of(new Gift(GIFT, "gone", "", "B", "", NOW)));
     assertThat(controller.gift(GIFT).getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void makingAGiftDropsTheOnesThatNoLongerPlayAndTheOldestPastTheLimit() throws Exception {
+    controller.create(new GiftController.Request(SONG, null, null, null));
+    final org.mockito.ArgumentCaptor<java.util.function.Predicate<Gift>> plays =
+        org.mockito.ArgumentCaptor.forClass(java.util.function.Predicate.class);
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(gifts);
+    order.verify(gifts).save(org.mockito.ArgumentMatchers.any());
+    order.verify(gifts).prune(plays.capture(), org.mockito.ArgumentMatchers.eq(1000));
+    assertThat(plays.getValue().test(new Gift(GIFT, SONG, "", "", "", NOW))).isTrue();
+    assertThat(plays.getValue().test(new Gift(GIFT, SHOW, "", "", "", NOW))).isFalse();
   }
 }

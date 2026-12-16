@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -140,6 +141,7 @@ public class ShowJobs {
   private final Map<String, Job> jobs = new ConcurrentHashMap<>();
   private final Set<String> filming = ConcurrentHashMap.newKeySet();
   private final WaitingLine line = new WaitingLine();
+  private final Semaphore encoder = new Semaphore(1);
   private final AtomicLong pictureMillis = new AtomicLong(A_PICTURE.toMillis());
   private final MusicMakerProperties props;
   private final SongStore songs;
@@ -221,6 +223,24 @@ public class ShowJobs {
     jobs.put(id, new Job(id, Stage.AUDIO, request.title(), 0, 0, null, null));
     executor.execute(() -> make(id, request));
     return id;
+  }
+
+  /**
+   * The slideshows in the making: started, and neither kept nor failed yet.
+   *
+   * @return their ids
+   */
+  public List<String> unfinished() {
+    return jobs.values().stream().filter(j -> j.finishedAt() == null).map(Job::id).toList();
+  }
+
+  /**
+   * How many MP4s are being made or wait their turn: one is made at a time.
+   *
+   * @return the count
+   */
+  public int filming() {
+    return filming.size();
   }
 
   /**
@@ -422,11 +442,17 @@ public class ShowJobs {
     try {
       final List<Path> slides = new java.util.ArrayList<>();
       for (int i = 0; i < show.slides(); i++) slides.add(folder.resolve("slide-" + i + ".jpg"));
-      media.video(
-          slides,
-          Timeline.of(show.seconds(), show.slides(), show.painted()),
-          folder.resolve("audio.mp3"),
-          working);
+      // One at a time: an encode keeps every core busy for minutes.
+      encoder.acquire();
+      try {
+        media.video(
+            slides,
+            Timeline.of(show.seconds(), show.slides(), show.painted()),
+            folder.resolve("audio.mp3"),
+            working);
+      } finally {
+        encoder.release();
+      }
       Files.move(working, folder.resolve("video.mp4"), StandardCopyOption.REPLACE_EXISTING);
       log.info("ShowJobs: {} has its video", id);
     } catch (InterruptedException e) {

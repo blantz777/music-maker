@@ -137,4 +137,30 @@ class ShowStoreTest {
     assertThat(store.list()).containsExactly(show(1));
     assertThat(store.find(id(2))).isEmpty();
   }
+
+  @Test
+  void whatWaitsInTheUploadFolderIsMeasuredAndClearedAtAStart() throws Exception {
+    final ShowStore store = new ShowStore(dir, 3);
+    assertThat(store.most()).isEqualTo(3);
+    // No folder yet: nothing waits, and there is nothing to clear.
+    assertThat(store.waitingBytes()).isZero();
+    store.clearUploads();
+    Files.write(store.upload(), new byte[700]);
+    Files.write(store.upload(), new byte[300]);
+    assertThat(store.waitingBytes()).isEqualTo(1000);
+    store.clearUploads();
+    assertThat(store.waitingBytes()).isZero();
+    assertThat(dir.resolve("tmp")).isEmptyDirectory();
+  }
+
+  @Test
+  void anUploadThatCantBeRemovedIsLeftAndTheRestStillGo() throws Exception {
+    final ShowStore store = new ShowStore(dir, 3);
+    final Path stuck = Files.createDirectories(dir.resolve("tmp").resolve("a-folder"));
+    Files.write(stuck.resolve("inside"), new byte[1]);
+    final Path loose = Files.write(store.upload(), new byte[5]);
+    store.clearUploads();
+    assertThat(stuck).exists();
+    assertThat(loose).doesNotExist();
+  }
 }

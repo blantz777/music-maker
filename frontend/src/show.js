@@ -302,7 +302,7 @@ async function film() {
   const id = current.id
   video('MAKING')
   try {
-    const res = await fetch(api(`api/shows/${id}/video`), { method: 'POST' })
+    const res = await fetch(api(`api/shows/${id}/video`), { method: 'POST', headers: maker() })
     if (!res.ok) throw new Error()
   } catch {
     if (current && current.id === id) video('NONE', true)

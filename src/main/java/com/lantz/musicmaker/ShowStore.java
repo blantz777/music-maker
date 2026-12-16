@@ -3,6 +3,7 @@ package com.lantz.musicmaker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -68,6 +69,50 @@ public class ShowStore {
   }
 
   /**
+   * How many slideshows are kept.
+   *
+   * @return {@code music-maker.max-shows}
+   */
+  public int most() {
+    return keep;
+  }
+
+  /**
+   * Removes the uploads an earlier run left behind: the slideshows they were for were in memory
+   * only and are gone with it.
+   */
+  @PostConstruct
+  public void clearUploads() {
+    for (final Path file : uploads()) {
+      try {
+        Files.deleteIfExists(file);
+      } catch (IOException e) {
+        log.warn("ShowStore: can't remove {} -- {}", file, e.toString());
+      }
+    }
+  }
+
+  /**
+   * How much uploaded audio and photos wait on disk for their slideshows.
+   *
+   * @return the bytes in the store's {@code tmp} folder
+   */
+  public long waitingBytes() {
+    long bytes = 0;
+    for (final Path file : uploads()) bytes += file.toFile().length();
+    return bytes;
+  }
+
+  private List<Path> uploads() {
+    try (Stream<Path> files = Files.list(dir.resolve("tmp"))) {
+      return files.toList();
+    } catch (IOException e) {
+      // Nothing has been uploaded yet: the folder is made by the first upload.
+      return List.of();
+    }
+  }
+
+  /**
    * A new file for an upload, outside every slideshow.
    *
    * @return an empty file in the store's {@code tmp} folder
@@ -79,7 +124,8 @@ public class ShowStore {
 
   /**
    * Keeps a slideshow whose files are in its folder, and drops the oldest slideshows past the
-   * newest {@code music-maker.max-shows}.
+   * newest {@code music-maker.max-shows}. The {@link FairShare} starts no slideshow there is no
+   * room for, so nothing is dropped here unless two were started in the same instant.
    *
    * @param show the slideshow
    * @throws IOException if it can't be written

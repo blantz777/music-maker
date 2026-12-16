@@ -85,7 +85,7 @@ class SongJobsTest {
     assertThat(jobs.get(id))
         .contains(
             new SongJobs.Job(
-                id, SongJobs.Stage.DONE, "Dana's Day", "[Verse 1]\nOh Dana", null, null, NOW));
+                id, SongJobs.Stage.DONE, "Dana's Day", "[Verse 1]\nOh Dana", null, NOW));
     // The cover is started once the song is kept.
     final org.mockito.InOrder order = org.mockito.Mockito.inOrder(store, covers);
     order.verify(store).save(any(), any());
@@ -97,15 +97,7 @@ class SongJobsTest {
     when(writer.write(any())).thenThrow(new IllegalStateException("lyrics: the model wrote none"));
     final String id = jobs.submit(Songs.dana());
     assertThat(jobs.get(id))
-        .contains(
-            new SongJobs.Job(
-                id,
-                SongJobs.Stage.ERROR,
-                "",
-                "",
-                SongJobs.NO_LYRICS,
-                "lyrics: the model wrote none",
-                NOW));
+        .contains(new SongJobs.Job(id, SongJobs.Stage.ERROR, "", "", SongJobs.NO_LYRICS, NOW));
   }
 
   @Test
@@ -131,7 +123,6 @@ class SongJobsTest {
     assertThat(Thread.interrupted()).isTrue();
     final SongJobs.Job job = jobs.get(id).orElseThrow();
     assertThat(job.error()).isEqualTo(SongJobs.NO_MUSIC);
-    assertThat(job.detail()).isEqualTo("java.lang.InterruptedException");
   }
 
   @Test
@@ -171,7 +162,7 @@ class SongJobsTest {
     final Song kept = new Song("kept", "T", "L", "s", Songs.dana(), NOW);
     when(store.find("kept")).thenReturn(Optional.of(kept));
     assertThat(jobs.get("kept"))
-        .contains(new SongJobs.Job("kept", SongJobs.Stage.DONE, "T", "L", null, null, NOW));
+        .contains(new SongJobs.Job("kept", SongJobs.Stage.DONE, "T", "L", null, NOW));
   }
 
   @Test
@@ -189,5 +180,47 @@ class SongJobsTest {
     jobs.forget(id);
     when(store.find(id)).thenReturn(Optional.empty());
     assertThat(jobs.get(id)).isEmpty();
+  }
+
+  @Test
+  void aSongIsInTheMakingUntilItIsKeptOrFails() throws Exception {
+    final java.util.List<Runnable> held = new java.util.ArrayList<>();
+    final SongJobs slow =
+        new SongJobs(
+            writer,
+            music,
+            store,
+            covers,
+            new DirectExecutorService() {
+              @Override
+              public void execute(final Runnable task) {
+                held.add(task);
+              }
+            },
+            clock);
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt()))
+        .thenReturn(new byte[] {1})
+        .thenThrow(new IOException("down"));
+    final String first = slow.submit(Songs.dana());
+    final String second = slow.submit(Songs.dana());
+    assertThat(slow.unfinished()).containsExactlyInAnyOrder(first, second);
+    held.get(0).run();
+    assertThat(slow.unfinished()).containsExactly(second);
+    held.get(1).run();
+    assertThat(slow.unfinished()).isEmpty();
+  }
+
+  @Test
+  void aFailedSongSaysNothingOfWhatWentWrongInside() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt()))
+        .thenThrow(new IOException("http://10.0.1.246:8096 refused /Users/brian/x"));
+    final String id = jobs.submit(Songs.dana());
+    assertThat(jobs.get(id).orElseThrow())
+        .isEqualTo(
+            new SongJobs.Job(
+                id, SongJobs.Stage.ERROR, "T", "[Verse 1]\nHi", SongJobs.NO_MUSIC, NOW));
+    assertThat(jobs.get(id).orElseThrow().toString()).doesNotContain("10.0.1.246", "/Users");
   }
 }

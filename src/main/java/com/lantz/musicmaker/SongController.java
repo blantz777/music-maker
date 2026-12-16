@@ -28,6 +28,7 @@ public class SongController {
   private final SongStore store;
   private final CoverJobs covers;
   private final Makers makers;
+  private final FairShare gate;
 
   /**
    * Creates the controller.
@@ -36,9 +37,15 @@ public class SongController {
    * @param store keeps them
    * @param covers paints their covers
    * @param makers knows who made each song
+   * @param gate decides whether a visitor may make one more
    */
   public SongController(
-      final SongJobs jobs, final SongStore store, final CoverJobs covers, final Makers makers) {
+      final SongJobs jobs,
+      final SongStore store,
+      final CoverJobs covers,
+      final Makers makers,
+      final FairShare gate) {
+    this.gate = gate;
     this.makers = makers;
     this.jobs = jobs;
     this.store = store;
@@ -59,7 +66,9 @@ public class SongController {
    * Starts a song.
    *
    * @param request the wizard's answers
-   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing; 429 {@code
+   *     {"error"}} when the visitor has had their share, too many songs are in the making, or as
+   *     many as are kept are kept
    * @throws IOException if the maker's oldest song can't be dropped to make room
    */
   @PostMapping("/songs")
@@ -67,8 +76,16 @@ public class SongController {
       throws IOException {
     final String problem = request.problem();
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    final List<String> kept = store.list().stream().map(Song::id).toList();
+    final List<String> unfinished = jobs.unfinished();
     // A maker keeps only so many: their oldest make room, never someone else's.
-    for (final String old : makers.past(store.list().stream().map(Song::id).toList())) {
+    final List<String> past = makers.past(kept);
+    final String refused =
+        gate.start(unfinished, kept.size() - past.size() + unfinished.size(), store.most());
+    if (refused != null) {
+      return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
+    }
+    for (final String old : past) {
       store.remove(old);
       jobs.forget(old);
       makers.forget(old);

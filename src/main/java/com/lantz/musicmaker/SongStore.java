@@ -55,7 +55,18 @@ public class SongStore {
   }
 
   /**
-   * Keeps a song, and drops the oldest songs past the newest {@code music-maker.max-songs}.
+   * How many songs are kept.
+   *
+   * @return {@code music-maker.max-songs}
+   */
+  public int most() {
+    return keep;
+  }
+
+  /**
+   * Keeps a song, and drops the oldest songs past the newest {@code music-maker.max-songs}. The
+   * {@link FairShare} starts no song there is no room for, so nothing is dropped here unless two
+   * were started in the same instant.
    *
    * @param song the song
    * @param mp3 its audio

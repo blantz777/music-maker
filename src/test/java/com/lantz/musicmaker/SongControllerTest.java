@@ -22,8 +22,13 @@ class SongControllerTest {
   private final SongStore store = mock(SongStore.class);
   private final CoverJobs covers = mock(CoverJobs.class);
   private final Makers makers = mock(Makers.class);
-  private final SongController controller = new SongController(jobs, store, covers, makers);
+  private final SongController controller =
+      new SongController(jobs, store, covers, makers, Songs.open(makers));
   private final Song kept = new Song("s1", "T", "L", "s", Songs.dana(), NOW);
+
+  {
+    when(store.most()).thenReturn(10);
+  }
 
   @Test
   void choicesAreTheCatalog() {
@@ -67,8 +72,7 @@ class SongControllerTest {
 
   @Test
   void songAnswersTheJobOr404() {
-    final SongJobs.Job job =
-        new SongJobs.Job("id-1", SongJobs.Stage.MUSIC, "T", "L", null, null, null);
+    final SongJobs.Job job = new SongJobs.Job("id-1", SongJobs.Stage.MUSIC, "T", "L", null, null);
     when(jobs.get("id-1")).thenReturn(Optional.of(job));
     when(jobs.get("nope")).thenReturn(Optional.empty());
     assertThat(controller.song("id-1").getBody()).isEqualTo(job);
@@ -202,5 +206,48 @@ class SongControllerTest {
     when(covers.state("id-2")).thenReturn(CoverJobs.State.NONE);
     when(store.cover("id-2")).thenReturn(Optional.empty());
     assertThat(controller.cover("id-2").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void aSongTheGateRefusesIsNotStartedAndNothingIsDropped() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final SongController held = new SongController(jobs, store, covers, makers, gate);
+    final Song newer = new Song("s2", "T2", "L", "s", Songs.dana(), NOW);
+    when(store.list()).thenReturn(List.of(newer, kept));
+    when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
+    when(jobs.unfinished()).thenReturn(List.of("j1", "j2", "j3"));
+    // Two kept, one of them given up, three in the making: four held, of ten.
+    when(gate.start(List.of("j1", "j2", "j3"), 4, 10)).thenReturn(FairShare.TOO_MANY);
+    final ResponseEntity<Map<String, String>> res = held.create(Songs.dana());
+    assertThat(res.getStatusCode().value()).isEqualTo(429);
+    assertThat(res.getBody()).containsExactly(Map.entry("error", FairShare.TOO_MANY));
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .remove(org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never())
+        .submit(org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never())
+        .claim(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void aSongWithoutANameIsRefusedBeforeTheGateCountsIt() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final SongController held = new SongController(jobs, store, covers, makers, gate);
+    assertThat(held.create(Songs.bare("", "Brian")).getStatusCode().value()).isEqualTo(400);
+    org.mockito.Mockito.verifyNoInteractions(gate);
+  }
+
+  @Test
+  void noSongIsStartedOnceTheShelfIsFull() throws Exception {
+    when(store.most()).thenReturn(2);
+    final Song newer = new Song("s2", "T2", "L", "s", Songs.dana(), NOW);
+    when(store.list()).thenReturn(List.of(newer, kept));
+    final ResponseEntity<Map<String, String>> res = controller.create(Songs.dana());
+    assertThat(res.getStatusCode().value()).isEqualTo(429);
+    assertThat(res.getBody()).containsEntry("error", FairShare.FULL);
+    // The maker's own oldest making room is what lets one more in.
+    when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
+    when(jobs.submit(Songs.dana())).thenReturn("id-1");
+    assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(202);
   }
 }

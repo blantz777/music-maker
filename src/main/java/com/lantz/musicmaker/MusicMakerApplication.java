@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
  * are kept on disk.
  */
 @SpringBootApplication
-@EnableConfigurationProperties(MusicMakerProperties.class)
+@EnableConfigurationProperties({MusicMakerProperties.class, Limits.class})
 // Not a utility class: Spring instantiates (and CGLIB-proxies) it as a @Configuration, so it needs
 // a non-private constructor. Same targeted suppression as the other apps in this workspace.
 @SuppressWarnings("PMD.UseUtilityClass")

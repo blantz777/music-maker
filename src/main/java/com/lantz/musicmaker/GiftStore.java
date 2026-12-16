@@ -7,8 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +65,29 @@ public class GiftStore {
   }
 
   /**
+   * Drops the gifts that no longer play, and the oldest past the newest {@code most}.
+   *
+   * @param plays whether a gift's song is still kept
+   * @param most how many gifts are kept
+   */
+  public void prune(final Predicate<Gift> plays, final int most) {
+    final List<Gift> kept = new ArrayList<>();
+    try (Stream<Path> files = Files.list(dir)) {
+      for (final Path file : files.toList()) {
+        final Optional<Gift> gift = read(file);
+        if (gift.isPresent() && plays.test(gift.get())) kept.add(gift.get());
+        else Files.deleteIfExists(file);
+      }
+      kept.sort(Comparator.comparing(Gift::created).reversed());
+      for (final Gift old : kept.subList(Math.min(most, kept.size()), kept.size())) {
+        Files.deleteIfExists(dir.resolve(old.id() + ".json"));
+      }
+    } catch (IOException e) {
+      log.warn("GiftStore: can't prune {} -- {}", dir, e.toString());
+    }
+  }
+
+  /**
    * A kept gift.
    *
    * @param id the gift's id
@@ -67,7 +95,10 @@ public class GiftStore {
    */
   public Optional<Gift> find(final String id) {
     if (!ID.matcher(id).matches()) return Optional.empty();
-    final Path json = dir.resolve(id + ".json");
+    return read(dir.resolve(id + ".json"));
+  }
+
+  private Optional<Gift> read(final Path json) {
     try {
       return Optional.of(mapper.readValue(Files.readAllBytes(json), Gift.class));
     } catch (NoSuchFileException e) {
