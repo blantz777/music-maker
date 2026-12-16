@@ -38,9 +38,11 @@ or deletes one (`Makers`). There is no sign-in:
   /api/songs/{id}` or `/api/shows/{id}` with `{"title"}`) and ✕ (delete, `DELETE` on the same
   paths; one press asks "Delete?", a second deletes it with its audio, cover, pictures and video).
   The server answers 403 to anyone else.
-- A request that did not come through the reverse proxy (no `X-Forwarded-For`) is from the home
-  network and may change anything, including what was made before there were makers. To manage the
-  lists, open the page on defiant directly, not through `www.blantz.net`.
+- A request from defiant itself (not through the reverse proxy, and not from another machine on
+  the home network) is the owner's and may change anything, including what was made before there
+  were makers. To manage the lists, open the page in a browser on defiant, or through a tunnel to
+  it (`ssh -L 8085:localhost:8085 defiant`, then `http://localhost:8085/`). Every other machine at
+  home is an ordinary visitor (cluster-build#44).
 - A key lives in one browser: another device, a private window, or a browser whose data was
   cleared is another maker.
 - Each maker keeps their newest `music-maker.max-per-maker` (10) songs and as many slideshows;
@@ -132,7 +134,7 @@ page is served in, and a gift link is that folder plus `?gift=<id>`. So a revers
 Music Maker under a path (`/music/` passed on to `http://defiant:8085/`) with nothing set here.
 That is how it is public: Apache on `www.blantz.net` passes `/music/` on, without a sign-in. The
 proxy has to leave `X-Forwarded-For` on what it passes (Apache's `mod_proxy` adds it by default):
-that header is what tells an outside visitor from the home network.
+its last entry is the visitor's address, which the limits per address count by.
 
 ## Gifts
 
