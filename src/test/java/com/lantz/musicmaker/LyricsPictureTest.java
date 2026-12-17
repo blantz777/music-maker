@@ -276,6 +276,24 @@ class LyricsPictureTest {
   }
 
   @Test
+  void aTextTheFaceCanSetKeepsTheFace() {
+    final Font face = new Font(Font.MONOSPACED, Font.BOLD, 1).deriveFont(31.5f);
+    assertThat(LyricsPicture.faceFor(face, "LOVE")).isSameAs(face);
+    assertThat(LyricsPicture.faceFor(face, "")).isSameAs(face);
+  }
+
+  @Test
+  void aTextTheFaceCannotSetIsDrawnInSerifAtTheSameStyleAndSize() {
+    // A private-use character: no font here has a glyph for it, as Baskerville on Linux has
+    // none for the little heart.
+    final Font face = new Font(Font.MONOSPACED, Font.BOLD | Font.ITALIC, 1).deriveFont(31.5f);
+    final Font other = LyricsPicture.faceFor(face, "A\uE000");
+    assertThat(other.getFamily()).isEqualTo(Font.SERIF);
+    assertThat(other.getStyle()).isEqualTo(Font.BOLD | Font.ITALIC);
+    assertThat(other.getSize2D()).isEqualTo(31.5f);
+  }
+
+  @Test
   void theHeartIsRedCapitalsInsideTheHeartWithTheTitleUnderIt() throws IOException {
     final BufferedImage sheet = read(LyricsPicture.png(Kind.HEART, SONG, "Dana's Day"));
     assertThat(sheet.getWidth()).isEqualTo(1600);

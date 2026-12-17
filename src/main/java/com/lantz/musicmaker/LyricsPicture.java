@@ -2,7 +2,6 @@ package com.lantz.musicmaker;
 
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
@@ -125,10 +124,24 @@ public final class LyricsPicture {
     return words;
   }
 
-  /** How wide a face sets a text at size 1. */
+  /** How wide a face sets a text at size 1, in the face that will draw it ({@link #faceFor}). */
   static ToDoubleFunction<String> measure(final Graphics2D g, final Font face) {
-    final FontMetrics metrics = g.getFontMetrics(face.deriveFont(1000f));
-    return text -> metrics.stringWidth(text) / 1000.0;
+    final Font big = face.deriveFont(1000f);
+    return text -> g.getFontMetrics(faceFor(big, text)).stringWidth(text) / 1000.0;
+  }
+
+  /**
+   * The face that draws a text: the lettering face, or Java's own serif in the same style and size
+   * when the face has no glyph for part of it. macOS borrows a missing glyph (the little heart)
+   * from another font by itself; Linux draws an empty box.
+   *
+   * @param face the lettering face
+   * @param text what is to be drawn
+   * @return the face to draw it in
+   */
+  static Font faceFor(final Font face, final String text) {
+    if (face.canDisplayUpTo(text) < 0) return face;
+    return new Font(Font.SERIF, face.getStyle(), 1).deriveFont(face.getSize2D());
   }
 
   /** Draws the heart of words; returns where it ends. */
@@ -142,8 +155,9 @@ public final class LyricsPicture {
     // The room left at the tip is filled with little hearts, not left empty.
     words.addAll(Collections.nCopies(400, HEART_SIGN));
     g.setColor(new Color(RED));
-    g.setFont(face.deriveFont((float) size));
+    final Font sized = face.deriveFont((float) size);
     for (final Placed word : fill(shape, words, size, unit)) {
+      g.setFont(faceFor(sized, word.text()));
       g.drawString(word.text(), (float) word.x(), (float) word.y());
     }
     return shape.getBounds2D().getMaxY();
