@@ -33,6 +33,7 @@ public class GiftController {
   private final SongStore songs;
   private final ShowStore shows;
   private final FairShare gate;
+  private final Shelf shelf;
   private final String publicUrl;
   private final Clock clock;
 
@@ -52,8 +53,9 @@ public class GiftController {
       final SongStore songs,
       final ShowStore shows,
       final FairShare gate,
+      final Shelf shelf,
       @Value("${music-maker.public-url:}") final String publicUrl) {
-    this(gifts, songs, shows, gate, publicUrl, Clock.systemUTC());
+    this(gifts, songs, shows, gate, shelf, publicUrl, Clock.systemUTC());
   }
 
   GiftController(
@@ -61,9 +63,11 @@ public class GiftController {
       final SongStore songs,
       final ShowStore shows,
       final FairShare gate,
+      final Shelf shelf,
       final String publicUrl,
       final Clock clock) {
     this.gate = gate;
+    this.shelf = shelf;
     this.gifts = gifts;
     this.songs = songs;
     this.shows = shows;
@@ -120,6 +124,7 @@ public class GiftController {
     final Map<String, String> made = new LinkedHashMap<>();
     made.put("id", gift.id());
     if (!publicUrl.isEmpty()) made.put("link", publicUrl + "/?gift=" + gift.id());
+    shelf.until(gift).ifPresent(end -> made.put("until", end.toString()));
     return ResponseEntity.status(HttpStatus.CREATED).body(made);
   }
 
@@ -143,6 +148,7 @@ public class GiftController {
     view.put("title", song.get().title());
     view.put("songId", song.get().id());
     view.put("showId", shows.find(gift.get().showId()).map(Show::id).orElse(""));
+    shelf.until(gift.get()).ifPresent(end -> view.put("until", end.toString()));
     return ResponseEntity.ok(view);
   }
 

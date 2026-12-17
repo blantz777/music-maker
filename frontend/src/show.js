@@ -2,7 +2,7 @@
 // recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
 
-import { api, busy, by, deleting, el, escHtml, maker, panel, renaming, rest, row, sleep } from './ui.js'
+import { api, busy, by, deleting, el, escHtml, maker, panel, proved, renaming, rest, row, sleep } from './ui.js'
 
 export const PENDING_SHOW_KEY = 'musicmaker.pendingShow'
 // Polling: every 3 s; give up after 10 failed polls in a row.
@@ -206,7 +206,7 @@ async function make(e) {
   else form.append('about', el('show-about').value)
   working({ stage: 'AUDIO' })
   try {
-    const res = await fetch(api('api/shows'), { method: 'POST', headers: maker(), body: form })
+    const res = await fetch(api('api/shows'), { method: 'POST', headers: await proved(maker()), body: form })
     const body = await res.json()
     if (!res.ok) return formError(body.error, form.has('audioUrl'))
     remember({ id: body.id, mode })

@@ -27,12 +27,14 @@ class GiftControllerTest {
   private final GiftStore gifts = mock(GiftStore.class);
   private final SongStore songs = mock(SongStore.class);
   private final ShowStore shows = mock(ShowStore.class);
+  private final com.lantz.appcommons.Makers makers = mock(com.lantz.appcommons.Makers.class);
   private final GiftController controller =
       new GiftController(
           gifts,
           songs,
           shows,
-          Songs.open(mock(com.lantz.appcommons.Makers.class)),
+          Songs.open(makers),
+          Songs.shelf(gifts, songs, shows, makers),
           " ",
           Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -74,7 +76,8 @@ class GiftControllerTest {
             gifts,
             songs,
             shows,
-            Songs.open(mock(com.lantz.appcommons.Makers.class)),
+            Songs.open(makers),
+            Songs.shelf(gifts, songs, shows, makers),
             " https://example.com/music/ ",
             Clock.fixed(NOW, ZoneOffset.UTC));
     final Map<String, String> made =
@@ -158,5 +161,21 @@ class GiftControllerTest {
     order.verify(gifts).prune(plays.capture(), org.mockito.ArgumentMatchers.eq(1000));
     assertThat(plays.getValue().test(new Gift(GIFT, SONG, "", "", "", NOW))).isTrue();
     assertThat(plays.getValue().test(new Gift(GIFT, SHOW, "", "", "", NOW))).isFalse();
+  }
+
+  @Test
+  void aGiftOfAnOutsideSongSaysUntilWhenItPlays() throws Exception {
+    when(makers.outside(SONG)).thenReturn(true);
+    final Map<String, String> made =
+        controller.create(new GiftController.Request(SONG, null, null, null)).getBody();
+    assertThat(made).containsEntry("until", NOW.plus(java.time.Duration.ofDays(30)).toString());
+    when(gifts.find(GIFT)).thenReturn(Optional.of(new Gift(GIFT, SONG, "", "B", "", NOW)));
+    assertThat(controller.gift(GIFT).getBody())
+        .containsEntry("until", NOW.plus(java.time.Duration.ofDays(30)).toString());
+    // A gift of a song made at home stays.
+    when(makers.outside(SONG)).thenReturn(false);
+    assertThat(controller.gift(GIFT).getBody()).doesNotContainKey("until");
+    assertThat(controller.create(new GiftController.Request(SONG, null, null, null)).getBody())
+        .doesNotContainKey("until");
   }
 }

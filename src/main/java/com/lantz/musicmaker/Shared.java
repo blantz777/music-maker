@@ -1,8 +1,11 @@
 package com.lantz.musicmaker;
 
+import com.lantz.appcommons.DailyBudget;
 import com.lantz.appcommons.GuardedFetcher;
 import com.lantz.appcommons.Makers;
+import com.lantz.appcommons.ProofOfWork;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -27,6 +30,34 @@ public class Shared {
       @Value("${music-maker.makers-dir:makers}") final String dir,
       @Value("${music-maker.max-per-maker:10}") final int most) {
     return new Makers(Path.of(dir), most);
+  }
+
+  /**
+   * How many songs and slideshows visitors from outside start in a day, counted in a file beside
+   * the makers' folder so that a restart doesn't hand out the day again.
+   *
+   * @param dir where the makers' files are kept
+   * @param demo how many a day
+   * @return the day's budget
+   */
+  @Bean
+  public DailyBudget demoBudget(
+      @Value("${music-maker.makers-dir:makers}") final String dir, final DemoUse demo) {
+    return new DailyBudget(
+        Path.of(dir).resolveSibling("demo-day"),
+        demo.perDay(),
+        Clock.system(java.time.ZoneId.systemDefault()));
+  }
+
+  /**
+   * The moment of work a browser does before a song or slideshow from outside is started.
+   *
+   * @param demo how much work
+   * @return the check
+   */
+  @Bean
+  public ProofOfWork proofOfWork(final DemoUse demo) {
+    return new ProofOfWork(demo.proofBits(), Duration.ofMinutes(10), Clock.systemUTC());
   }
 
   /**

@@ -2,7 +2,7 @@
 // for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
 // with who it is for and from and the maker's note, then plays the song or the slideshow.
 
-import { api, el, escHtml, maker, panel } from './ui.js'
+import { api, day, el, escHtml, maker, panel } from './ui.js'
 
 let hooks = {}
 let song = null
@@ -68,7 +68,8 @@ async function make(e) {
     const link = body.link || giftLink(body.id)
     el('gift-link').value = link
     el('gift-open').href = link
-    el('gift-hint').textContent = body.link ? OPEN_TO_ALL : HOME_ONLY
+    el('gift-hint').textContent = (body.link ? OPEN_TO_ALL : HOME_ONLY) +
+      (body.until ? ` It plays until ${day(body.until)}.` : '')
     el('btn-gift-copy').textContent = 'Copy the link'
     el('gift-form').classList.add('hidden')
     el('gift-made').classList.remove('hidden')
@@ -107,6 +108,7 @@ export async function openGift(id) {
   el('gift-from-line').textContent = `from ${gift.from}`
   el('gift-note-text').textContent = gift.note
   el('gift-note-text').classList.toggle('hidden', !gift.note)
+  el('gift-until').textContent = gift.until ? `This gift plays until ${day(gift.until)}.` : ''
   el('btn-gift-open').onclick = () => {
     document.body.classList.add('gift-mode')
     el('gift-banner-for').textContent = `For ${gift.to}, from ${gift.from}`

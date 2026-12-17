@@ -29,6 +29,8 @@ public class SongController {
   private final CoverJobs covers;
   private final Makers makers;
   private final FairShare gate;
+  private final Shelf shelf;
+  private final Keep keep;
 
   /**
    * Creates the controller.
@@ -44,8 +46,12 @@ public class SongController {
       final SongStore store,
       final CoverJobs covers,
       final Makers makers,
-      final FairShare gate) {
+      final FairShare gate,
+      final Shelf shelf,
+      final Keep keep) {
     this.gate = gate;
+    this.shelf = shelf;
+    this.keep = keep;
     this.makers = makers;
     this.jobs = jobs;
     this.store = store;
@@ -59,7 +65,23 @@ public class SongController {
    */
   @GetMapping("/choices")
   public Map<String, Object> choices() {
-    return Catalog.choices();
+    final Map<String, Object> choices = new java.util.LinkedHashMap<>(Catalog.choices());
+    // A visitor from outside is told how long what they make is kept; at home it is kept.
+    if (makers.visiting()) {
+      choices.put("keeping", Map.of("hours", keep.safeHours(), "giftDays", keep.giftDays()));
+      choices.put("demo", gate.demo());
+    }
+    return choices;
+  }
+
+  /**
+   * A challenge the page answers before it starts a song or slideshow from outside.
+   *
+   * @return the challenge and how much work its answer takes
+   */
+  @GetMapping("/proof")
+  public Map<String, Object> proof() {
+    return gate.challenge();
   }
 
   /**
@@ -80,16 +102,15 @@ public class SongController {
     final List<String> unfinished = jobs.unfinished();
     // A maker keeps only so many: their oldest make room, never someone else's.
     final List<String> past = makers.past(kept);
-    final String refused =
-        gate.start(unfinished, kept.size() - past.size() + unfinished.size(), store.most());
+    // Past that, an outside song past its guaranteed time gives way when the shelf is full.
+    final int held = kept.size() - past.size() + unfinished.size();
+    final List<String> giving = Shelf.room(shelf.spareSongs(), past, held, store.most());
+    final String refused = gate.start(unfinished, held - giving.size(), store.most());
     if (refused != null) {
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
     }
-    for (final String old : past) {
-      store.remove(old);
-      jobs.forget(old);
-      makers.forget(old);
-    }
+    for (final String old : past) shelf.dropSong(old);
+    for (final String old : giving) shelf.dropSong(old);
     final String id = jobs.submit(request);
     makers.claim(id);
     return ResponseEntity.accepted().body(Map.of("id", id));
@@ -161,9 +182,7 @@ public class SongController {
   public ResponseEntity<Void> delete(@PathVariable final String id) throws IOException {
     if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    store.remove(id);
-    makers.forget(id);
-    jobs.forget(id);
+    shelf.dropSong(id);
     return ResponseEntity.noContent().build();
   }
 

@@ -71,9 +71,10 @@ the machines, marked below.
 - A key is the browser's own word: a new key for every song would slip past each limit per
   maker. The address is the one the reverse proxy saw (the last in `X-Forwarded-For`), which is
   not the sender's to choose. The counts are in memory, so a restart forgets them.
-- Nobody's song or slideshow is dropped to make room for someone else's. Once as many as are
-  kept are kept, a visitor whose own oldest can't make the room is told Music Maker is full, until
-  something is deleted (open the page on defiant directly to delete anything).
+- Nothing made at home, and nothing from outside under a day old, is dropped to make room for
+  someone else's ("Open for demonstrations" has what does give way). Once as many as are kept are
+  kept and nothing can give way, a visitor whose own oldest can't make the room is told Music
+  Maker is full.
 - The key, the address's share, the room for uploads and how many slideshows are in the making
   are checked by a filter, before the request's body is read: an upload that is refused is not
   written to disk first. A refusal is `{"error"}` with status 400 (no key) or 429.
@@ -150,6 +151,39 @@ may make a gift of any song.
 The wizard also asks how much the song should tease its recipient (`Catalog.TEASINGS`, from none
 to a full roast) and what it must leave out; both go to the lyric writer.
 
+## Open for demonstrations
+
+From outside the home network Music Maker is there to try out, not to keep things in (music-maker#3):
+
+- **Making is through the demo address.** At `/music/` an outside visitor plays what is there
+  and opens gift links; the page hides the making buttons and points to `/demo/music/`. Apache
+  passes that on to the same app with the header `X-Demo`, and removes the header from everything
+  else it receives (`cluster-build/ops/apache/demo.conf`). A `POST` from outside without it is
+  answered 403. Renaming and deleting one's own are not `POST`s and work at either address.
+- **A day's share.** All outside visitors together start `music-maker.demo.per-day` (20) songs
+  and slideshows a day; after that the page says to come back tomorrow. The count is kept in
+  `demo-day` beside the makers' folder, so a restart doesn't hand out the day again. 0 closes
+  making from outside.
+- **A moment of work.** Before a song or slideshow from outside the page asks `GET /api/proof`
+  for a challenge and looks for a number whose SHA-256 with it starts with
+  `music-maker.demo.proof-bits` (18) zero bits, which takes a browser a moment, and sends it as
+  `X-Proof`. A challenge is good once and for ten minutes. It keeps a script from starting songs
+  as fast as it can ask; no picture to solve, and no other company sees the visitor.
+- **Kept a day for sure.** An outside song or slideshow is safe for
+  `music-maker.keep.safe-hours` (24). After that it gives way, oldest first, when the shelf is
+  full and a new one needs the room, and it goes after `keep.longest-days` (7) in any case
+  (`Shelf`, every hour). A slideshow's MP4 goes after the first day and is made again when asked
+  for.
+- **A gift is kept 30 days.** A song or slideshow a gift page plays is kept
+  `keep.gift-days` (30) from the gift's making; then the gift page goes, and what it played is
+  held to the rule above. The gift page says its last day.
+- **The page says so.** An outside visitor reads on the landing page and under a finished song or
+  slideshow how long things are kept, and that anyone can see and play them until they are
+  deleted.
+
+None of this applies to the home network: no demo address, no day's share, no work, and what is
+made there (and everything made before 2026-12-16) is kept until someone deletes it.
+
 ## The pieces
 
 | File | What it does |
@@ -164,6 +198,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 | `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
 | `LyricsPicture`, `LyricsPictureController` | A song's lyrics as a picture to print (1600x2000 PNG, the title under it): `GET /api/songs/{id}/lyrics/heart` sets them row by row inside a heart, in capitals, at the largest type that lets the whole song in, with little hearts filling what is left of the tip; `.../lyrics/spiral` winds them like a record's groove from the rim in to a red label. Drawn in Java2D when asked for (about a second for the heart), by no model, so every word is the song's own; nothing is kept. Where each word goes (`fill`, `wind`) is worked out apart from the drawing, from how wide the face sets a text at size 1, so it is tested without a font. The page shows it on a card under the song's lyrics (`lyricsCard` in `app.js`); a gift page shows the heart without being asked, and a gift that plays a slideshow has the card under the slideshow. |
 | `FairShare`, `Limits`, `WriteGuard` | What a visitor from outside may make ("A fair share for visitors"): `FairShare` decides, `Limits` are its settings, and `WriteGuard` is the filter that asks it before a request's body is read. |
+| `Shelf`, `Keep`, `DemoUse` | "Open for demonstrations": `Shelf` knows which outside songs and slideshows may give way or are past their time and sweeps them every hour; `Keep` and `DemoUse` are the settings. The demo address, the day's share and the browser's work are asked for by `FairShare` and `WriteGuard`. |
 | `Makers` | Who made each song and slideshow, and so who may rename or delete it: the visitor of the current request (key, name, whether it came straight from the home network), a file per creation, and which of a maker's own give way to a new one. |
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
 | `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |

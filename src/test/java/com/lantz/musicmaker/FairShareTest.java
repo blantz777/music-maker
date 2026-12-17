@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.lantz.appcommons.Makers;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -147,7 +148,15 @@ class FairShareTest {
 
   @Test
   void theGateSpringMakesCountsByTheRequestsAddress() {
-    final FairShare real = new FairShare(makers, new Limits(1, 3, 3, 2, 1, 7, 100));
+    final FairShare real =
+        new FairShare(
+            makers,
+            new Limits(1, 3, 3, 2, 1, 7, 100),
+            new DemoUse(50, 0, "../demo/music/"),
+            new com.lantz.appcommons.DailyBudget(null, 50, java.time.Clock.systemUTC()),
+            new com.lantz.appcommons.ProofOfWork(
+                0, java.time.Duration.ofMinutes(10), java.time.Clock.systemUTC()));
+    assertThat(real.demo()).containsEntry("open", false);
     final MockHttpServletRequest request = new MockHttpServletRequest();
     request.addHeader("X-Forwarded-For", "203.0.113.7");
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -157,5 +166,93 @@ class FairShareTest {
     other.addHeader("X-Forwarded-For", "198.51.100.9");
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(other));
     assertThat(real.start(List.of(), 0, 10)).isNull();
+  }
+
+  /** A gate with 2 a day for everyone outside, 4 bits of work, on or off the demo address. */
+  private FairShare demo(final com.lantz.appcommons.DailyBudget budget, final boolean marked) {
+    return new FairShare(
+        makers,
+        new Limits(9, 9, 9, 9, 1, 7, 100),
+        now::get,
+        address::get,
+        new DemoUse(2, 4, "../demo/music/"),
+        budget,
+        new com.lantz.appcommons.ProofOfWork(
+            4, java.time.Duration.ofMinutes(10), java.time.Clock.systemUTC()),
+        () -> marked);
+  }
+
+  @Test
+  void allVisitorsFromOutsideTogetherStartOnlySoManyADay() {
+    final com.lantz.appcommons.DailyBudget budget =
+        new com.lantz.appcommons.DailyBudget(null, 2, java.time.Clock.systemUTC());
+    final FairShare demo = demo(budget, true);
+    when(makers.visiting()).thenReturn(true);
+    assertThat(demo.demo()).isEqualTo(Map.of("open", true, "link", "../demo/music/", "left", 2));
+    // One refused for another reason takes nothing from the day.
+    assertThat(demo.start(List.of(), 10, 10)).isEqualTo(FairShare.FULL);
+    assertThat(demo.start(List.of(), 0, 10)).isNull();
+    address.set("198.51.100.9");
+    assertThat(demo.start(List.of(), 0, 10)).isNull();
+    assertThat(demo.demo()).containsEntry("left", 0);
+    // Whatever address asks next, and it costs that address none of its own share.
+    address.set("192.0.2.1");
+    for (int i = 0; i < 12; i++)
+      assertThat(demo.start(List.of(), 0, 10)).isEqualTo(FairShare.TODAY);
+    // Nobody at home is counted or stopped: not another machine there, and not the owner's.
+    when(makers.visiting()).thenReturn(false);
+    assertThat(demo.start(List.of(), 0, 10)).isNull();
+    when(makers.admin()).thenReturn(true);
+    assertThat(demo.start(List.of(), 0, 10)).isNull();
+    assertThat(demo(budget, false).demo()).containsEntry("open", false);
+  }
+
+  @Test
+  void theDayCanRunOutBetweenTheLookAndTheTaking() {
+    // A budget that says one is left and then has none to give: another request took it.
+    final com.lantz.appcommons.DailyBudget gone =
+        new com.lantz.appcommons.DailyBudget(null, 1, java.time.Clock.systemUTC()) {
+          @Override
+          public boolean take() {
+            return false;
+          }
+        };
+    when(makers.visiting()).thenReturn(true);
+    assertThat(demo(gone, true).start(List.of(), 0, 10)).isEqualTo(FairShare.TODAY);
+  }
+
+  @Test
+  void fromOutsideThingsAreMadeOnlyThroughTheDemoAddress() {
+    final FairShare demo =
+        demo(new com.lantz.appcommons.DailyBudget(null, 2, java.time.Clock.systemUTC()), true);
+    assertThat(demo.way(true, false)).isEqualTo(FairShare.DEMO_ONLY);
+    assertThat(demo.way(true, true)).isNull();
+    assertThat(demo.way(false, false)).isNull();
+  }
+
+  @Test
+  void aSongFromOutsideCostsTheBrowserAMomentOfWork() throws Exception {
+    final FairShare demo =
+        demo(new com.lantz.appcommons.DailyBudget(null, 2, java.time.Clock.systemUTC()), true);
+    final Map<String, Object> asked = demo.challenge();
+    assertThat(asked).containsOnlyKeys("challenge", "bits").containsEntry("bits", 4);
+    final String challenge = (String) asked.get("challenge");
+    String answer = null;
+    String wrong = null;
+    for (int n = 0; answer == null || wrong == null; n++) {
+      final byte[] hash =
+          java.security.MessageDigest.getInstance("SHA-256")
+              .digest((challenge + ":" + n).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      if ((hash[0] & 0xF0) == 0) answer = challenge + ":" + n;
+      else wrong = challenge + ":" + n;
+    }
+    final boolean visitor = true;
+    assertThat(demo.proved(visitor, null)).isEqualTo(FairShare.NO_PROOF);
+    assertThat(demo.proved(visitor, wrong)).isEqualTo(FairShare.NO_PROOF);
+    assertThat(demo.proved(visitor, answer)).isNull();
+    // Good once.
+    assertThat(demo.proved(visitor, answer)).isEqualTo(FairShare.NO_PROOF);
+    // The home network does no work.
+    assertThat(demo.proved(false, null)).isNull();
   }
 }

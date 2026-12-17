@@ -3,8 +3,8 @@
 // this service's own /api. Slideshows are in show.js.
 
 import {
-  api, busy, by, clock, deleting, el, escHtml, maker, makerName, panel, renaming, rest, row, setMakerName,
-  showError, sleep,
+  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, rest, row,
+  setMakerName, showError, sleep, visiting,
 } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
@@ -257,7 +257,7 @@ async function make() {
   try {
     const res = await fetch(api('api/songs'), {
       method: 'POST',
-      headers: maker({ 'Content-Type': 'application/json' }),
+      headers: await proved(maker({ 'Content-Type': 'application/json' })),
       body: JSON.stringify(answers),
     })
     const body = await res.json()
@@ -459,6 +459,8 @@ export async function start() {
     const res = await fetch(api('api/choices'))
     if (!res.ok) throw new Error()
     choices = await res.json()
+    keeping(choices.keeping)
+    visiting(choices.demo)
   } catch {
     showError('The Music Maker isn’t answering. Please reload the page in a minute.')
     return

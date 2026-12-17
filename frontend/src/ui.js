@@ -139,6 +139,83 @@ export function renaming(list, path, reload) {
   })
 }
 
+/** A day as a visitor reads it, e.g. "January 15". */
+export const day = instant =>
+  new Date(instant).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+
+/**
+ * Tells a visitor from outside how long what they make is kept, under the lists and under a
+ * finished song or slideshow. `keeping` is /api/choices' {hours, giftDays}; at home there is none.
+ */
+export function keeping(keeping) {
+  if (!keeping) return
+  for (const p of ['home', 'song', 'show']) {
+    const note = document.createElement('div')
+    note.className = 'hint keeping'
+    note.textContent = `Music Maker is here to try out. What you make is kept for at least ${keeping.hours} ` +
+      `hours and may be removed after that; a song sent as a gift is kept for ${keeping.giftDays} days. ` +
+      'Until it is deleted, anyone can see and play it.'
+    el(`panel-${p}`).append(note)
+  }
+}
+
+let demo = null
+
+/**
+ * What a visitor from outside is told about making things (`demo` is /api/choices' {open, link,
+ * left}; at home there is none). At the plain address nothing is made: the page only plays, and
+ * points to the demo page. On the demo page it says so when the day's share is used up.
+ */
+export function visiting(given) {
+  demo = given || null
+  if (!demo || (demo.open && demo.left > 0)) return
+  const note = document.createElement('div')
+  note.className = 'hint demo-note'
+  if (demo.open) note.textContent = 'The demo has made all it makes today. Please come back tomorrow.'
+  else {
+    document.body.classList.add('view-only')
+    note.textContent = 'Everything made here is yours to play. To make a song or slideshow yourself, '
+    const link = document.createElement('a')
+    link.href = demo.link
+    link.textContent = 'open the demo'
+    note.append(link, '.')
+  }
+  el('panel-home').prepend(note)
+}
+
+/** How many zero bits a hash starts with. */
+function zeroBits(hash) {
+  let zeros = 0
+  for (const b of hash) {
+    if (b !== 0) return zeros + Math.clz32(b) - 24
+    zeros += 8
+  }
+  return zeros
+}
+
+/** The work the server asks for: a number whose hash with the challenge starts with `bits` zero bits. */
+export async function solve(challenge, bits) {
+  const text = new TextEncoder()
+  for (let n = 0; ; n++) {
+    const answer = `${challenge}:${n}`
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', text.encode(answer)))
+    if (zeroBits(hash) >= bits) return answer
+  }
+}
+
+/**
+ * `headers` with the answer to a fresh challenge, for a request that starts a song or slideshow
+ * from outside: a moment of work, so that a script can't start them as fast as it can ask. At home
+ * none is asked for.
+ */
+export async function proved(headers) {
+  if (!demo) return headers
+  const res = await fetch(api('api/proof'))
+  if (!res.ok) throw new Error('The Music Maker isn’t answering. Please try again in a minute.')
+  const { challenge, bits } = await res.json()
+  return { ...headers, 'X-Proof': await solve(challenge, bits) }
+}
+
 export function panel(name) {
   for (const p of PANELS) el(`panel-${p}`).classList.toggle('hidden', p !== name)
   // An error belongs to the page it came up on.

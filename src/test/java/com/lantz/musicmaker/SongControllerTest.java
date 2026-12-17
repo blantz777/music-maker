@@ -23,7 +23,14 @@ class SongControllerTest {
   private final CoverJobs covers = mock(CoverJobs.class);
   private final Makers makers = mock(Makers.class);
   private final SongController controller =
-      new SongController(jobs, store, covers, makers, Songs.open(makers));
+      new SongController(
+          jobs,
+          store,
+          covers,
+          makers,
+          Songs.open(makers),
+          Songs.shelf(store, jobs, makers),
+          Songs.keep());
   private final Song kept = new Song("s1", "T", "L", "s", Songs.dana(), NOW);
 
   {
@@ -31,7 +38,16 @@ class SongControllerTest {
   }
 
   @Test
-  void choicesAreTheCatalog() {
+  void choicesAreTheCatalogAndAnOutsideVisitorIsToldHowLongThingsAreKept() {
+    final Map<String, Object> outside = new java.util.LinkedHashMap<>(Catalog.choices());
+    outside.put("keeping", Map.of("hours", 24, "giftDays", 30));
+    outside.put("demo", Map.of("open", true, "link", "../demo/music/", "left", Integer.MAX_VALUE));
+    // The page answers a challenge before it starts a song from outside.
+    assertThat(controller.proof()).containsOnlyKeys("challenge", "bits").containsEntry("bits", 0);
+    when(makers.visiting()).thenReturn(true);
+    assertThat(controller.choices()).isEqualTo(outside);
+    // Anyone at home, the owner's machine or another, is told none of it.
+    when(makers.visiting()).thenReturn(false);
     assertThat(controller.choices()).isEqualTo(Catalog.choices());
   }
 
@@ -211,7 +227,9 @@ class SongControllerTest {
   @Test
   void aSongTheGateRefusesIsNotStartedAndNothingIsDropped() throws Exception {
     final FairShare gate = mock(FairShare.class);
-    final SongController held = new SongController(jobs, store, covers, makers, gate);
+    final SongController held =
+        new SongController(
+            jobs, store, covers, makers, gate, Songs.shelf(store, jobs, makers), Songs.keep());
     final Song newer = new Song("s2", "T2", "L", "s", Songs.dana(), NOW);
     when(store.list()).thenReturn(List.of(newer, kept));
     when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
@@ -232,7 +250,9 @@ class SongControllerTest {
   @Test
   void aSongWithoutANameIsRefusedBeforeTheGateCountsIt() throws Exception {
     final FairShare gate = mock(FairShare.class);
-    final SongController held = new SongController(jobs, store, covers, makers, gate);
+    final SongController held =
+        new SongController(
+            jobs, store, covers, makers, gate, Songs.shelf(store, jobs, makers), Songs.keep());
     assertThat(held.create(Songs.bare("", "Brian")).getStatusCode().value()).isEqualTo(400);
     org.mockito.Mockito.verifyNoInteractions(gate);
   }
@@ -249,5 +269,40 @@ class SongControllerTest {
     when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
     when(jobs.submit(Songs.dana())).thenReturn("id-1");
     assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(202);
+  }
+
+  @Test
+  void onAFullShelfAnOutsideSongPastItsDayGivesWayOldestFirst() throws Exception {
+    when(store.most()).thenReturn(3);
+    final java.time.Instant now = Songs.SHELF_NOW;
+    final Song fresh = new Song("s4", "T", "L", "s", Songs.dana(), now.minusSeconds(3600));
+    final Song day = new Song("s3", "T", "L", "s", Songs.dana(), now.minusSeconds(25 * 3600));
+    final Song older = new Song("s2", "T", "L", "s", Songs.dana(), now.minusSeconds(50 * 3600));
+    when(store.list()).thenReturn(List.of(fresh, day, older));
+    when(makers.outside("s4")).thenReturn(true);
+    when(jobs.submit(Songs.dana())).thenReturn("id-1");
+    // The only one from outside is under a day old: nothing gives way.
+    assertThat(controller.create(Songs.dana()).getBody()).containsEntry("error", FairShare.FULL);
+    when(makers.outside("s3")).thenReturn(true);
+    when(makers.outside("s2")).thenReturn(true);
+    assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(202);
+    // One was needed: the oldest went, with its job and its maker, and the other stayed.
+    org.mockito.Mockito.verify(store).remove("s2");
+    org.mockito.Mockito.verify(jobs).forget("s2");
+    org.mockito.Mockito.verify(makers).forget("s2");
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never()).remove("s3");
+  }
+
+  @Test
+  void nothingGivesWayForASongThatIsRefused() throws Exception {
+    when(store.most()).thenReturn(1);
+    final Song old =
+        new Song("s2", "T", "L", "s", Songs.dana(), Songs.SHELF_NOW.minusSeconds(50 * 3600));
+    when(store.list()).thenReturn(List.of(old));
+    when(makers.outside("s2")).thenReturn(true);
+    when(jobs.unfinished()).thenReturn(List.of("a", "b", "c", "d", "e", "f", "g", "h", "i", "j"));
+    assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(429);
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .remove(org.mockito.ArgumentMatchers.any());
   }
 }

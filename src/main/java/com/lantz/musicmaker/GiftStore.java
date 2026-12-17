@@ -98,6 +98,36 @@ public class GiftStore {
     return read(dir.resolve(id + ".json"));
   }
 
+  /**
+   * Every gift page.
+   *
+   * @return the readable gifts, in no order
+   */
+  public List<Gift> list() {
+    final List<Gift> all = new ArrayList<>();
+    try (Stream<Path> files = Files.list(dir)) {
+      files.forEach(f -> read(f).ifPresent(all::add));
+    } catch (IOException e) {
+      // No gift has been kept yet (the folder is made on the first save), or it can't be read.
+      log.debug("GiftStore: can't list {} -- {}", dir, e.toString());
+    }
+    return all;
+  }
+
+  /**
+   * Removes a gift page.
+   *
+   * @param id the gift's id
+   */
+  public void remove(final String id) {
+    if (!ID.matcher(id).matches()) return;
+    try {
+      Files.deleteIfExists(dir.resolve(id + ".json"));
+    } catch (IOException e) {
+      log.warn("GiftStore: can't remove {} -- {}", id, e.toString());
+    }
+  }
+
   private Optional<Gift> read(final Path json) {
     try {
       return Optional.of(mapper.readValue(Files.readAllBytes(json), Gift.class));

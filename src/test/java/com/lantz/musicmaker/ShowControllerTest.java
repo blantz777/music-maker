@@ -50,6 +50,7 @@ class ShowControllerTest {
             fetcher,
             makers,
             Songs.open(makers),
+            Songs.shelf(store, jobs, makers),
             "");
     when(jobs.submit(any())).thenReturn("id-1");
     when(makers.may(any())).thenReturn(true);
@@ -133,6 +134,7 @@ class ShowControllerTest {
             fetcher,
             makers,
             Songs.open(makers),
+            Songs.shelf(store, other, makers),
             "")
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -156,6 +158,7 @@ class ShowControllerTest {
                     fetcher,
                     makers,
                     Songs.open(makers),
+                    Songs.shelf(store, other, makers),
                     "")
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
@@ -214,6 +217,7 @@ class ShowControllerTest {
                 fetcher,
                 makers,
                 Songs.open(makers),
+                Songs.shelf(store, other, makers),
                 "")
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
@@ -358,6 +362,7 @@ class ShowControllerTest {
             fetcher,
             makers,
             Songs.open(makers),
+            Songs.shelf(store, jobs, makers),
             " https://example.com/music/ ");
     assertThat(open.show(ID).getBody())
         .containsEntry("link", "https://example.com/music/?show=" + ID);
@@ -427,7 +432,14 @@ class ShowControllerTest {
     final FairShare gate = mock(FairShare.class);
     final ShowController held =
         new ShowController(
-            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            "");
     keep();
     when(jobs.unfinished()).thenReturn(List.of("j1"));
     when(makers.past(List.of(ID))).thenReturn(List.of(ID));
@@ -454,7 +466,14 @@ class ShowControllerTest {
     final FairShare gate = mock(FairShare.class);
     final ShowController held =
         new ShowController(
-            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            "");
     assertThat(held.create("T", "", null, "", null).getStatusCode().value()).isEqualTo(400);
     org.mockito.Mockito.verifyNoInteractions(gate);
   }
@@ -464,7 +483,14 @@ class ShowControllerTest {
     final FairShare gate = mock(FairShare.class);
     final ShowController held =
         new ShowController(
-            jobs, store, Songs.props("l", "m", dir.toString()), fetcher, makers, gate, "");
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            "");
     keep();
     when(jobs.film(ID)).thenReturn(true);
     when(jobs.filming()).thenReturn(3);
@@ -481,5 +507,33 @@ class ShowControllerTest {
     assertThat(held.film(ID).getStatusCode().value()).isEqualTo(202);
     when(jobs.video(ID)).thenReturn(ShowJobs.Video.READY);
     assertThat(held.film(ID).getStatusCode().value()).isEqualTo(202);
+  }
+
+  @Test
+  void onAFullShelfAnOutsideSlideshowPastItsDayGivesWay() throws Exception {
+    // Room for three: two from outside, one of them past its day, and one from home.
+    final java.time.Instant now = Songs.SHELF_NOW;
+    final String[] ids = new String[3];
+    for (int i = 0; i < 3; i++) {
+      ids[i] = "00000000-0000-0000-0000-00000000000" + i;
+      store.create(ids[i]);
+      store.save(new Show(ids[i], "T", "", 28.0, 3, false, now.minusSeconds((i + 1) * 20L * 3600)));
+    }
+    when(makers.outside(ids[0])).thenReturn(true);
+    assertThat(
+            controller.create("T", "", file("a.mp3", 1), "", List.of(file("a.jpg", 2))).getBody())
+        .containsEntry("error", FairShare.FULL);
+    when(makers.outside(ids[1])).thenReturn(true);
+    assertThat(
+            controller
+                .create("T", "", file("a.mp3", 1), "", List.of(file("a.jpg", 2)))
+                .getStatusCode()
+                .value())
+        .isEqualTo(202);
+    assertThat(store.find(ids[1])).isEmpty();
+    assertThat(store.find(ids[0])).isPresent();
+    assertThat(store.find(ids[2])).isPresent();
+    verify(jobs).forget(ids[1]);
+    verify(makers).forget(ids[1]);
   }
 }

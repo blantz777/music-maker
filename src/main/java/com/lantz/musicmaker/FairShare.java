@@ -1,10 +1,16 @@
 package com.lantz.musicmaker;
 
 import com.lantz.appcommons.AddressLimiter;
+import com.lantz.appcommons.DailyBudget;
+import com.lantz.appcommons.DemoMark;
 import com.lantz.appcommons.HomeNetwork;
 import com.lantz.appcommons.Makers;
+import com.lantz.appcommons.ProofOfWork;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -47,6 +53,16 @@ public class FairShare {
   /** Said when as many as are kept are kept, and none of them is the maker's own to give up. */
   static final String FULL = "Music Maker is full just now. Please try again another day.";
 
+  /** Said to a visitor from outside who asks to make something at the plain address. */
+  static final String DEMO_ONLY =
+      "From outside, things are made on the demo page only. Please open Music Maker from there.";
+
+  /** Said when visitors from outside have started as many as a day allows. */
+  static final String TODAY = "That's all the demo makes today. Please come back tomorrow.";
+
+  /** Said when a request from outside doesn't carry the moment of work the page does first. */
+  static final String NO_PROOF = "This page wasn't ready. Please reload it and try again.";
+
   private static final Duration HOUR = Duration.ofHours(1);
 
   private final Makers makers;
@@ -54,23 +70,69 @@ public class FairShare {
   private final Supplier<String> address;
   private final AddressLimiter starts;
   private final AddressLimiter writes;
+  private final DemoUse demo;
+  private final DailyBudget budget;
+  private final ProofOfWork proof;
+  private final BooleanSupplier marked;
 
   /**
    * Creates the gate.
    *
    * @param makers knows who is asking
    * @param limits the fair share
+   * @param demo what the demo address allows
+   * @param budget how many visitors from outside start in a day
+   * @param proof the moment of work a browser does first
    */
   @Autowired
-  public FairShare(final Makers makers, final Limits limits) {
-    this(makers, limits, System::currentTimeMillis, FairShare::caller);
+  public FairShare(
+      final Makers makers,
+      final Limits limits,
+      final DemoUse demo,
+      final DailyBudget budget,
+      final ProofOfWork proof) {
+    this(
+        makers,
+        limits,
+        System::currentTimeMillis,
+        FairShare::caller,
+        demo,
+        budget,
+        proof,
+        DemoMark::current);
   }
 
+  /** A gate with no end to the day and no work asked for, on the demo address: for tests. */
   FairShare(
       final Makers makers,
       final Limits limits,
       final LongSupplier now,
       final Supplier<String> address) {
+    this(
+        makers,
+        limits,
+        now,
+        address,
+        new DemoUse(Integer.MAX_VALUE, 0, "../demo/music/"),
+        new DailyBudget(null, Integer.MAX_VALUE, Clock.systemUTC()),
+        new ProofOfWork(0, HOUR, Clock.systemUTC()),
+        () -> true);
+  }
+
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  FairShare(
+      final Makers makers,
+      final Limits limits,
+      final LongSupplier now,
+      final Supplier<String> address,
+      final DemoUse demo,
+      final DailyBudget budget,
+      final ProofOfWork proof,
+      final BooleanSupplier marked) {
+    this.demo = demo;
+    this.budget = budget;
+    this.proof = proof;
+    this.marked = marked;
     this.makers = makers;
     this.limits = limits;
     this.address = address;
@@ -123,8 +185,55 @@ public class FairShare {
     final String busy = busy(unfinished);
     if (busy != null) return busy;
     if (held >= most) return FULL;
-    if (!makers.admin() && !starts.allow(address.get())) return TOO_MANY;
-    return null;
+    if (makers.admin()) return null;
+    // The day's count for all visitors from outside is looked at before the address's share is
+    // counted, and taken from only once nothing else refuses.
+    final boolean outside = makers.visiting();
+    if (outside && budget.left() <= 0) return TODAY;
+    if (!starts.allow(address.get())) return TOO_MANY;
+    return !outside || budget.take() ? null : TODAY;
+  }
+
+  /**
+   * Whether a request to make something came the way it must: from the home network, or from
+   * outside through the demo address.
+   *
+   * @param outside whether it came from outside the home network
+   * @param demoMarked whether the reverse proxy marked it as the demo address's
+   * @return a sentence for the page if it didn't, else {@code null}
+   */
+  public @Nullable String way(final boolean outside, final boolean demoMarked) {
+    return !outside || demoMarked ? null : DEMO_ONLY;
+  }
+
+  /**
+   * Whether a request to start a song or slideshow carries the work a browser does first, and uses
+   * that work up. The home network does none.
+   *
+   * @param outside whether it came from outside the home network
+   * @param answer the request's {@link ProofOfWork#HEADER}
+   * @return a sentence for the page if it doesn't, else {@code null}
+   */
+  public @Nullable String proved(final boolean outside, final @Nullable String answer) {
+    return !outside || proof.spend(answer) ? null : NO_PROOF;
+  }
+
+  /**
+   * A challenge for the page to answer before it starts a song or slideshow.
+   *
+   * @return the challenge and how many zero bits its answer's hash starts with
+   */
+  public Map<String, Object> challenge() {
+    return Map.of("challenge", proof.challenge(), "bits", proof.bits());
+  }
+
+  /**
+   * What the page tells a visitor from outside about making things.
+   *
+   * @return whether this is the demo address, where it is, and how many more are made today
+   */
+  public Map<String, Object> demo() {
+    return Map.of("open", marked.getAsBoolean(), "link", demo.link(), "left", budget.left());
   }
 
   /**

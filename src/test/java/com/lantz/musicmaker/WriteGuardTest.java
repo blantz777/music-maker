@@ -29,6 +29,8 @@ class WriteGuardTest {
       final String method, final String path, final String key) {
     final MockHttpServletRequest request = new MockHttpServletRequest(method, path);
     request.addHeader("X-Forwarded-For", "203.0.113.7");
+    // Through the demo address, as the reverse proxy marks it.
+    request.addHeader(com.lantz.appcommons.DemoMark.HEADER, "1");
     if (!key.isEmpty()) request.addHeader(Makers.KEY_HEADER, key);
     return request;
   }
@@ -41,6 +43,63 @@ class WriteGuardTest {
     // Let through exactly when the chain saw the request.
     assertThat(chain.getRequest() != null).isEqualTo(response.getContentAsString().isEmpty());
     return response;
+  }
+
+  @Test
+  void fromOutsideThingsAreMadeOnlyThroughTheDemoAddress() throws Exception {
+    final MockHttpServletRequest plain = new MockHttpServletRequest("POST", "/api/songs");
+    plain.addHeader("X-Forwarded-For", "203.0.113.7");
+    plain.addHeader(Makers.KEY_HEADER, KEY);
+    final MockHttpServletResponse refused = sent(plain);
+    assertThat(refused.getStatus()).isEqualTo(403);
+    assertThat(refused.getContentAsString())
+        .isEqualTo("{\"error\":\"" + FairShare.DEMO_ONLY + "\"}");
+    // Renaming and deleting one's own make nothing, and stay open at the plain address.
+    // (This guard lets an address send two requests an hour: one is left.)
+    for (final String method : List.of("PATCH")) {
+      final MockHttpServletRequest own = new MockHttpServletRequest(method, "/api/songs/x");
+      own.addHeader("X-Forwarded-For", "203.0.113.7");
+      own.addHeader(Makers.KEY_HEADER, KEY);
+      assertThat(sent(own).getStatus()).isEqualTo(200);
+    }
+  }
+
+  @Test
+  void aSongOrSlideshowFromOutsideNeedsTheBrowsersWork() throws Exception {
+    final Limits roomy = new Limits(9, 50, 9, 9, 1, 7, 100);
+    final WriteGuard strict =
+        new WriteGuard(
+            new FairShare(
+                makers,
+                roomy,
+                () -> 0L,
+                () -> "",
+                new DemoUse(9, 4, "../demo/music/"),
+                new com.lantz.appcommons.DailyBudget(null, 9, java.time.Clock.systemUTC()),
+                new com.lantz.appcommons.ProofOfWork(
+                    4, java.time.Duration.ofMinutes(10), java.time.Clock.systemUTC()),
+                () -> true),
+            shows,
+            store,
+            roomy);
+    for (final String path : List.of("/api/songs", "/api/shows")) {
+      final MockHttpServletResponse response = new MockHttpServletResponse();
+      strict.doFilter(outside("POST", path, KEY), response, new MockFilterChain());
+      assertThat(response.getStatus()).isEqualTo(403);
+      assertThat(response.getContentAsString())
+          .isEqualTo("{\"error\":\"" + FairShare.NO_PROOF + "\"}");
+    }
+    // What costs the machines little asks for none, nor does the home network for anything.
+    for (final MockHttpServletRequest free :
+        List.of(
+            outside("POST", "/api/gifts", KEY),
+            outside("POST", "/api/shows/some-id/video", KEY),
+            outside("DELETE", "/api/songs/x", KEY),
+            new MockHttpServletRequest("POST", "/api/songs"))) {
+      final MockFilterChain chain = new MockFilterChain();
+      strict.doFilter(free, new MockHttpServletResponse(), chain);
+      assertThat(chain.getRequest()).isNotNull();
+    }
   }
 
   @Test

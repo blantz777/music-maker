@@ -23,6 +23,11 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 .hidden { display: none !important; }
+/* A visitor from outside at the plain address only plays: making is on the demo page. */
+.view-only .makes, .view-only .maker-name, .view-only #btn-song-show, .view-only #btn-song-gift,
+.view-only #btn-retake, .view-only #btn-change, .view-only #btn-new, .view-only #btn-show-video,
+.view-only #btn-show-gift { display: none !important; }
+.demo-note a { color: inherit; font-weight: 600; }
 
 /* ── Header ── */
 .header {

@@ -68,4 +68,22 @@ class GiftStoreTest {
     store.prune(g -> true, 3);
     assertThat(dir.resolve("none-yet")).doesNotExist();
   }
+
+  @Test
+  void theGiftsAreListedAndOneIsRemoved() throws Exception {
+    final GiftStore store = new GiftStore(dir.resolve("gifts"));
+    assertThat(store.list()).isEmpty();
+    final java.time.Instant t = java.time.Instant.parse("2026-12-11T10:00:00Z");
+    final Gift a = new Gift("00000000-0000-0000-0000-000000000001", "s", "", "From", "", t);
+    final Gift b = new Gift("00000000-0000-0000-0000-000000000002", "s", "", "From", "", t);
+    store.save(a);
+    store.save(b);
+    Files.writeString(dir.resolve("gifts").resolve("broken.json"), "not json");
+    assertThat(store.list()).containsExactlyInAnyOrder(a, b);
+    store.remove(a.id());
+    store.remove(a.id());
+    store.remove("../broken");
+    assertThat(store.list()).containsExactly(b);
+    assertThat(dir.resolve("gifts").resolve("broken.json")).exists();
+  }
 }

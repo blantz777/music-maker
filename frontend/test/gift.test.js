@@ -70,6 +70,15 @@ describe('sending a song as a gift', () => {
     expect(text('gift-hint')).toContain('someone on your home network')
   })
 
+  it('says until when the gift plays when the song was made from outside', async () => {
+    await giftForm({
+      'POST /api/gifts': reply({ id: 'g1', until: '2027-01-15T12:00:00Z' }, { status: 201 }),
+    })
+    $('gift-form').requestSubmit()
+    await flush()
+    expect(text('gift-hint')).toMatch(/home network\. It plays until January 15\.$/)
+  })
+
   it('gives the public link when Music Maker has a public address', async () => {
     await giftForm({
       'POST /api/gifts': reply({ id: 'g1', link: 'https://example.com/music/?gift=g1' }, { status: 201 }),
@@ -198,6 +207,16 @@ describe('opening a gift', () => {
     expect(visible('lyrics-picture')).toBe(true)
     expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/heart')
     expect(visible('lyrics-picture-download')).toBe(true)
+  })
+
+  it('says until when it plays, or nothing for a gift that stays', async () => {
+    const GIFT = { id: 'g1', to: 'Dana', from: 'Brian', note: '', title: 'T', songId: 'song-1', showId: '' }
+    await boot({ 'GET /api/gifts/g1': [reply({ ...GIFT, until: '2027-01-15T12:00:00Z' }), reply(GIFT)] })
+    const { openGift } = await import('../src/gift.js')
+    await openGift('g1')
+    expect(text('gift-until')).toBe('This gift plays until January 15.')
+    await openGift('g1')
+    expect(text('gift-until')).toBe('')
   })
 
   it('says so when the gift is gone or can’t be fetched', async () => {

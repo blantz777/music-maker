@@ -588,6 +588,64 @@ describe('earlier songs', () => {
   it('knows the test choices', () => {
     expect(CHOICES.occasions).toContain('Birthday')
   })
+
+  it('only plays at the plain address from outside, and points to the demo page', async () => {
+    await boot()
+    expect(document.body.classList.contains('view-only')).toBe(false)
+    expect(document.querySelector('.demo-note')).toBeNull()
+    await boot({ 'GET /api/choices': reply({ ...CHOICES, demo: { open: false, link: '../demo/music/', left: 5 } }) })
+    expect(document.body.classList.contains('view-only')).toBe(true)
+    const note = document.querySelector('#panel-home > .demo-note')
+    expect(note.textContent).toBe('Everything made here is yours to play. To make a song or slideshow ' +
+      'yourself, open the demo.')
+    expect(note.querySelector('a').getAttribute('href')).toBe('../demo/music/')
+    document.body.classList.remove('view-only')
+  })
+
+  it('says so on the demo page when the day’s share is used up', async () => {
+    await boot({ 'GET /api/choices': reply({ ...CHOICES, demo: { open: true, link: '../demo/music/', left: 3 } }) })
+    expect(document.querySelector('.demo-note')).toBeNull()
+    await boot({ 'GET /api/choices': reply({ ...CHOICES, demo: { open: true, link: '../demo/music/', left: 0 } }) })
+    expect(document.body.classList.contains('view-only')).toBe(false)
+    expect(document.querySelector('.demo-note').textContent)
+      .toBe('The demo has made all it makes today. Please come back tomorrow.')
+  })
+
+  it('does a moment of work before a song from outside, and none at home', async () => {
+    const ui = await import('../src/ui.js')
+    await boot()
+    expect(await (await import('../src/ui.js')).proved({ a: 1 })).toEqual({ a: 1 })
+    const { fetchMock } = await boot({
+      'GET /api/choices': reply({ ...CHOICES, demo: { open: true, link: '../demo/music/', left: 3 } }),
+      'GET /api/proof': [reply({ challenge: 'abc.123.sig', bits: 6 }), reply({}, { status: 500 })],
+    })
+    const page = await import('../src/ui.js')
+    const headers = await page.proved({ a: 1 })
+    expect(headers.a).toBe(1)
+    expect(headers['X-Proof']).toMatch(/^abc\.123\.sig:\d+$/)
+    // The answer's hash starts with six zero bits, and no smaller number's does.
+    const bits = async text => {
+      const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+      return hash[0] === 0 ? 8 + Math.clz32(hash[1]) - 24 : Math.clz32(hash[0]) - 24
+    }
+    expect(await bits(headers['X-Proof'])).toBeGreaterThanOrEqual(6)
+    const n = Number(headers['X-Proof'].split(':')[1])
+    for (let i = 0; i < n; i++) expect(await bits(`abc.123.sig:${i}`)).toBeLessThan(6)
+    expect(await ui.solve('x', 0)).toBe('x:0')
+    expect(calls(fetchMock, 'GET', '/api/proof').length).toBe(1)
+    await expect(page.proved({})).rejects.toThrow('isn’t answering')
+  })
+
+  it('tells a visitor from outside how long things are kept, and nobody at home', async () => {
+    await boot()
+    expect(document.querySelectorAll('.keeping').length).toBe(0)
+    await boot({ 'GET /api/choices': reply({ ...CHOICES, keeping: { hours: 24, giftDays: 30 } }) })
+    const notes = [...document.querySelectorAll('.keeping')]
+    expect(notes.map(n => n.parentElement.id)).toEqual(['panel-home', 'panel-song', 'panel-show'])
+    expect(notes[0].textContent).toBe('Music Maker is here to try out. What you make is kept for at least ' +
+      '24 hours and may be removed after that; a song sent as a gift is kept for 30 days. Until it is ' +
+      'deleted, anyone can see and play it.')
+  })
 })
 
 describe('the lyrics as a picture', () => {

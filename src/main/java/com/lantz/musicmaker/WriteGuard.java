@@ -1,8 +1,10 @@
 package com.lantz.musicmaker;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lantz.appcommons.DemoMark;
 import com.lantz.appcommons.HomeNetwork;
 import com.lantz.appcommons.Makers;
+import com.lantz.appcommons.ProofOfWork;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -71,9 +73,27 @@ public class WriteGuard extends OncePerRequestFilter {
       refuse(response, keyless ? HttpStatus.BAD_REQUEST : HttpStatus.TOO_MANY_REQUESTS, refused);
       return;
     }
+    // Making anything is a POST; renaming and deleting one's own are not.
+    final boolean making = "POST".equals(request.getMethod());
+    final boolean outside = HomeNetwork.proxied(request);
+    final String way = making ? gate.way(outside, DemoMark.marked(request)) : null;
+    if (way != null) {
+      refuse(response, HttpStatus.FORBIDDEN, way);
+      return;
+    }
     final String upload = upload(request);
     if (upload != null) {
       refuse(response, HttpStatus.TOO_MANY_REQUESTS, upload);
+      return;
+    }
+    // Last, so that a request refused for another reason doesn't use up the page's work.
+    final String uri = request.getRequestURI();
+    final String proved =
+        making && (uri.endsWith("/api/songs") || uri.endsWith("/api/shows"))
+            ? gate.proved(outside, request.getHeader(ProofOfWork.HEADER))
+            : null;
+    if (proved != null) {
+      refuse(response, HttpStatus.FORBIDDEN, proved);
       return;
     }
     chain.doFilter(request, response);

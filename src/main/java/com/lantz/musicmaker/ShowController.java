@@ -51,6 +51,7 @@ public class ShowController {
   private final GuardedFetcher fetcher;
   private final Makers makers;
   private final FairShare gate;
+  private final Shelf shelf;
   private final String publicUrl;
 
   /**
@@ -74,9 +75,11 @@ public class ShowController {
       final GuardedFetcher fetcher,
       final Makers makers,
       final FairShare gate,
+      final Shelf shelf,
       @Value("${music-maker.public-url:}") final String publicUrl) {
     this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
     this.gate = gate;
+    this.shelf = shelf;
     this.makers = makers;
     this.fetcher = fetcher;
     this.jobs = jobs;
@@ -122,8 +125,10 @@ public class ShowController {
     final List<String> unfinished = jobs.unfinished();
     // A maker keeps only so many: their oldest make room, never someone else's.
     final List<String> past = makers.past(all);
-    final String refused =
-        gate.start(unfinished, all.size() - past.size() + unfinished.size(), store.most());
+    // Past that, an outside slideshow past its guaranteed time gives way when the shelf is full.
+    final int held = all.size() - past.size() + unfinished.size();
+    final List<String> giving = Shelf.room(shelf.spareShows(), past, held, store.most());
+    final String refused = gate.start(unfinished, held - giving.size(), store.most());
     if (refused != null) {
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
     }
@@ -145,11 +150,8 @@ public class ShowController {
     for (final MultipartFile photo : given) kept.add(keep(photo));
     final ShowJobs.Request request =
         new ShowJobs.Request(titled(title, name), song, recording, described, kept);
-    for (final String old : past) {
-      store.remove(old);
-      jobs.forget(old);
-      makers.forget(old);
-    }
+    for (final String old : past) shelf.dropShow(old);
+    for (final String old : giving) shelf.dropShow(old);
     final String id = jobs.submit(request);
     makers.claim(id);
     return ResponseEntity.accepted().body(Map.of("id", id));
@@ -268,9 +270,7 @@ public class ShowController {
   public ResponseEntity<Void> delete(@PathVariable final String id) {
     if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-    store.remove(id);
-    makers.forget(id);
-    jobs.forget(id);
+    shelf.dropShow(id);
     return ResponseEntity.noContent().build();
   }
 
