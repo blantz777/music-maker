@@ -40,6 +40,12 @@ dependencies {
 
 appConventions {
     coverageExcludes = ['**/MusicMakerApplication.class']
+    // The image's heap ceiling, the same as run.sh's (cluster-build#47, #56).
+    containerJvmFlags = ['-Xmx512m', '-XX:+ExitOnOutOfMemoryError']
+    // ffmpeg and ffprobe come with the base image (cluster-build ops/containers/java-media, built for
+    // the container hosts' architecture only).
+    containerBaseImage = 'synology.blantz.net:3443/ai/java-media@sha256:e7e0fae94b2321b65bc2b385337a36c9d34b34f4ec5bf0fed063fc859e8e7009'
+    containerPlatforms = ['amd64']
 }
 
 // ── Music Maker page (frontend/) ──────────────────────────────────────────────
