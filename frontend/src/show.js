@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 // Slideshows: pictures that slowly zoom and fade into each other while a song (or any uploaded
 // recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.

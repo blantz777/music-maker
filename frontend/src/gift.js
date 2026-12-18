@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 // Gift pages: a song, alone or with one of its slideshows, behind a link for the person it is
 // for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
 // with who it is for and from and the maker's note, then plays the song or the slideshow.

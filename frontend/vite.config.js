@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 import { defineConfig } from 'vite';
 
 // Built by Gradle (npmBuild) into build/frontend/static, which the Spring Boot jar serves at "/".

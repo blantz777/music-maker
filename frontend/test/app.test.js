@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $, CHOICES, boot, calls, flush, next, pick, reply, text, type, visible } from './helpers.js'
 

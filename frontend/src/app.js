@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 // Music Maker page: one question per page with Back and Next, then the song is made in one go
 // (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
 // this service's own /api. Slideshows are in show.js.

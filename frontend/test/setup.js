@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 import { afterEach } from 'vitest'
 
 // In-memory localStorage. Needed because Node 25's own (file-backed) localStorage global shadows

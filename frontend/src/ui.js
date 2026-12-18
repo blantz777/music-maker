@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Brian Lantz
+
 // What the song wizard (app.js) and the slideshow pages (show.js) share: the panels, the error
 // box, and the "working" panel with its clock.
 

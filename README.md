@@ -268,3 +268,7 @@ cd frontend && npm run dev       # the page with hot reload on :5175, API proxie
 
 Settings are `music-maker.*` in `application.properties`; hosts come from
 `~/ai-env/cluster/cluster.properties` (`cluster.router.url`, `cluster.music.url`).
+
+## Licence
+
+This project is licensed under the GNU General Public License, version 3 or later (GPL-3.0-or-later). See [LICENSE](LICENSE).
