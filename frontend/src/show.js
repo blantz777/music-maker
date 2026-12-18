@@ -2,7 +2,10 @@
 // recording) plays. The pictures are the user's own photos, or painted for the slideshow. The
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
 
-import { api, busy, by, deleting, el, escHtml, maker, panel, proved, renaming, rest, row, sleep } from './ui.js'
+import {
+  api, busy, by, deleting, el, escHtml, maker, panel, proved, renaming, reportRow, reportedMark, reporting, rest, row,
+  sleep,
+} from './ui.js'
 
 export const PENDING_SHOW_KEY = 'musicmaker.pendingShow'
 // Polling: every 3 s; give up after 10 failed polls in a row.
@@ -281,6 +284,8 @@ function openShow(job) {
   // Only a Music Maker song has a gift page; uploaded audio has no one it was written for.
   el('btn-show-gift').classList.toggle('hidden', !job.songId)
   el('show-share').classList.add('hidden')
+  // A reported slideshow is shown to the owner alone, who deletes it or puts it back.
+  reportRow('show', job.reported)
   panel('show')
   render()
   video(job.video)
@@ -388,7 +393,7 @@ async function loadShows() {
     if (res.ok) shows = await res.json()
   } catch { /* the list is a nicety */ }
   el('shows-list').innerHTML = shows.map(s =>
-    row(s.id, s.title, `${s.slides} pictures · ${by(s)}${new Date(s.created).toLocaleDateString()}`, s.mine)).join('')
+    row(s.id, s.title, `${s.slides} pictures · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
   el('shows').classList.toggle('hidden', !shows.length)
 }
 
@@ -424,6 +429,12 @@ export async function startShows(given) {
   el('shows-list').addEventListener('click', e => {
     const show = e.target.closest('.earlier-song')
     if (show) openKept(show.dataset.id)
+  })
+  // A reported slideshow is hidden at once: the page goes back to the lists, which no longer
+  // have it.
+  reporting('show', 'slideshow', () => `api/shows/${current.id}`, () => {
+    home()
+    loadShows()
   })
   el('btn-show-video').addEventListener('click', film)
   el('btn-show-share').addEventListener('click', share)

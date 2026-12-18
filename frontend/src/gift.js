@@ -2,11 +2,13 @@
 // for. The maker fills in a short form and gets the link; the link (/?gift=<id>) opens on a card
 // with who it is for and from and the maker's note, then plays the song or the slideshow.
 
-import { api, day, el, escHtml, maker, panel } from './ui.js'
+import { api, day, el, escHtml, maker, panel, reportRow, reporting } from './ui.js'
 
 let hooks = {}
 let song = null
 let chosen = ''
+// The gift page that is open, for its report row.
+let opened = ''
 
 /** The page's link for a gift. */
 const OPEN_TO_ALL = 'Send them this link. It opens for anyone who has it, wherever they are; no sign-in is needed.'
@@ -95,6 +97,7 @@ async function copy() {
 /** Shows the gift's card; its button plays the slideshow, or the song when there is none. */
 export async function openGift(id) {
   panel('gift')
+  opened = id
   let gift = null
   try {
     const res = await fetch(api(`api/gifts/${encodeURIComponent(id)}`))
@@ -109,6 +112,8 @@ export async function openGift(id) {
   el('gift-note-text').textContent = gift.note
   el('gift-note-text').classList.toggle('hidden', !gift.note)
   el('gift-until').textContent = gift.until ? `This gift plays until ${day(gift.until)}.` : ''
+  // A reported gift page is shown to the owner alone, who puts it back.
+  reportRow('gift', gift.reported)
   el('btn-gift-open').onclick = () => {
     document.body.classList.add('gift-mode')
     el('gift-banner-for').textContent = `For ${gift.to}, from ${gift.from}`
@@ -133,6 +138,10 @@ export function startGifts(given) {
   hooks = given
   song = null
   chosen = ''
+  opened = ''
+  // A reported gift page is hidden at once: its card goes, and the thanks stay.
+  reporting('gift', 'gift page', () => `api/gifts/${encodeURIComponent(opened)}`,
+    () => el('gift-card').classList.add('hidden'))
   el('gift-form').addEventListener('submit', make)
   el('gift-shows').addEventListener('click', choose)
   el('btn-gift-copy').addEventListener('click', copy)

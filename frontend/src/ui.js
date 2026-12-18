@@ -59,6 +59,9 @@ export function setMakerName(name) {
 /** "by Ann · " for a listed creation whose maker gave a name. */
 export const by = item => item.by ? `by ${item.by} · ` : ''
 
+/** " · reported" for a listed creation the owner is shown although it was reported. */
+export const reportedMark = item => item.reported ? ' · reported' : ''
+
 /** The headers that say who is asking, added to `headers`. */
 export function maker(headers = {}) {
   return {
@@ -126,6 +129,7 @@ export function renaming(list, path, reload) {
     const title = (window.prompt('New name', button.dataset.title) || '').trim()
     if (!title || title === button.dataset.title) return
     let renamed = false
+    let why = ''
     try {
       const res = await fetch(api(`${path}/${button.dataset.id}`), {
         method: 'PATCH',
@@ -133,8 +137,10 @@ export function renaming(list, path, reload) {
         body: JSON.stringify({ title }),
       })
       renamed = res.ok
+      // A name that can't be used here comes back with the reason.
+      if (!renamed) why = await said(res)
     } catch { /* said below */ }
-    if (!renamed) showError('That couldn’t be renamed. Please try again.')
+    if (!renamed) showError(why || 'That couldn’t be renamed. Please try again.')
     await reload()
   })
 }
@@ -225,7 +231,69 @@ export function panel(name) {
 
 export function showError(message) {
   el('error-box').textContent = `⚠ ${message}`
+  el('error-box').classList.remove('hidden', 'note')
+}
+
+/** Good news in the same place an error would be. */
+export function showNote(message) {
+  el('error-box').textContent = message
   el('error-box').classList.remove('hidden')
+  el('error-box').classList.add('note')
+}
+
+/** The sentence a refusal came with, if it came with one. */
+async function said(res) {
+  const body = await res.json().catch(() => null)
+  return body?.error || ''
+}
+
+// ── Reporting: "this is about me", "this shouldn't be here" ────────────────────────────────────
+
+/**
+ * Shows a creation's report row as it stands: the link that reports it or, for the owner looking
+ * at a reported one, that it is reported and the button that puts it back. `name` is 'song',
+ * 'show' or 'gift'.
+ */
+export function reportRow(name, reported) {
+  el(`btn-${name}-report`).classList.toggle('hidden', Boolean(reported))
+  el(`${name}-reported`).classList.toggle('hidden', !reported)
+  el(`btn-${name}-restore`).classList.toggle('hidden', !reported)
+}
+
+/**
+ * Wires a creation's report row. Anyone may report what is open, and no reason is needed; it is
+ * hidden at once, so `gone` leaves its page. `what` names it in a sentence ("song") and `path`
+ * gives its address under api/ when asked.
+ */
+export function reporting(name, what, path, gone) {
+  el(`btn-${name}-report`).addEventListener('click', async () => {
+    const reason = window.prompt(`Why should this ${what} be removed? You can leave this empty.`)
+    if (reason === null) return
+    try {
+      const res = await fetch(api(`${path()}/report`), {
+        method: 'POST',
+        headers: maker({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ reason: reason.trim() }),
+      })
+      if (res.status === 429) throw new Error(await said(res) || 'Please try again later.')
+      if (!res.ok && res.status !== 404) throw new Error(`The ${what} couldn’t be reported. Please try again.`)
+      gone()
+      showNote(`Thank you. The ${what} is hidden now, and the owner will look at it.`)
+    } catch (err) {
+      showError(err instanceof TypeError ? 'The Music Maker isn’t answering. Please try again in a minute.' : err.message)
+    }
+  })
+  // The owner puts a reported one back.
+  el(`btn-${name}-restore`).addEventListener('click', async () => {
+    try {
+      const res = await fetch(api(`${path()}/report`), { method: 'DELETE', headers: maker() })
+      if (!res.ok && res.status !== 404) throw new Error()
+      reportRow(name, false)
+      el('error-box').classList.add('hidden')
+    } catch {
+      showError(`The ${what} couldn’t be put back. Please try again.`)
+    }
+  })
 }
 
 let ticker = null

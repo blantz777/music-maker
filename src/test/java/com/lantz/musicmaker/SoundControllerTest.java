@@ -20,7 +20,11 @@ class SoundControllerTest {
   private static final byte[] MP3 = {1, 2, 3};
 
   private final MusicClient music = mock(MusicClient.class);
-  private final SoundController controller = new SoundController(music);
+  private final com.lantz.appcommons.Makers makers = mock(com.lantz.appcommons.Makers.class);
+  private final com.lantz.appcommons.SafetyCheck reader =
+      mock(com.lantz.appcommons.SafetyCheck.class);
+  private final SoundController controller =
+      new SoundController(music, Songs.safety(null, reader, makers));
 
   private ResponseEntity<Object> sing(final String name, final String soundsLike) throws Exception {
     return controller.sing(new SoundController.Request(name, soundsLike));
@@ -139,5 +143,36 @@ class SoundControllerTest {
     done.countDown();
     first.join(5000);
     assertThat(sing("Sam", null).getStatusCode().value()).isEqualTo(200);
+  }
+
+  @Test
+  void whatAVisitorAsksToHearIsReadBeforeItIsSung() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(music.compose(any(), any(), anyInt(), anyInt())).thenReturn(MP3);
+    when(reader.words(any(String[].class)))
+        .thenReturn(
+            new com.lantz.appcommons.SafetyCheck.Verdict(
+                com.lantz.appcommons.SafetyCheck.State.REFUSED, java.util.List.of("hate"), "n"));
+    final ResponseEntity<Object> refused = sing("Siobhan", " shiv-AWN ");
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    // The word that would be sung: how it sounds when that is written, else the name.
+    verify(reader).words("shiv-AWN");
+    verify(music, never()).compose(any(), any(), anyInt(), anyInt());
+    when(reader.words(any(String[].class)))
+        .thenReturn(
+            new com.lantz.appcommons.SafetyCheck.Verdict(
+                com.lantz.appcommons.SafetyCheck.State.OK, java.util.List.of(), ""));
+    assertThat(sing("Dana", null).getStatusCode().value()).isEqualTo(200);
+    verify(reader).words("Dana");
+    // A refusal held no turn: the next clip was made.
+    verify(music).compose(any(), any(), anyInt(), anyInt());
+  }
+
+  @Test
+  void theHomeNetworksNamesAreSungUnread() throws Exception {
+    when(music.compose(any(), any(), anyInt(), anyInt())).thenReturn(MP3);
+    assertThat(sing("Dana", null).getStatusCode().value()).isEqualTo(200);
+    org.mockito.Mockito.verifyNoInteractions(reader);
   }
 }

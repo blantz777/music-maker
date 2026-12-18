@@ -66,6 +66,9 @@ public class ShowJobs {
   /** How long one painted picture is taken to need until one has been timed. */
   static final Duration A_PICTURE = Duration.ofSeconds(50);
 
+  /** A photo's slide while it is looked at: no page asks for a file of this name. */
+  static final String UNSEEN = "unseen.jpg";
+
   /** What the pictures are planned from when a recording has no words to go by. */
   static final String NO_WORDS = "An instrumental piece without words. Go by its title.";
 
@@ -150,6 +153,7 @@ public class ShowJobs {
   private final ScenePlanner planner;
   private final ArtClient art;
   private final Transcriber transcriber;
+  private final @Nullable Safety safety;
   private final ExecutorService executor;
   private final Clock clock;
 
@@ -163,6 +167,7 @@ public class ShowJobs {
    * @param planner decides what painted pictures show
    * @param art paints them
    * @param transcriber hears the words of an uploaded recording
+   * @param safety looks at the photos and painted pictures of a visitor from outside
    */
   // One collaborator per step of the job.
   @SuppressWarnings("PMD.ExcessiveParameterList")
@@ -174,7 +179,8 @@ public class ShowJobs {
       final Media media,
       final ScenePlanner planner,
       final ArtClient art,
-      final Transcriber transcriber) {
+      final Transcriber transcriber,
+      final Safety safety) {
     this(
         props,
         songs,
@@ -183,6 +189,7 @@ public class ShowJobs {
         planner,
         art,
         transcriber,
+        safety,
         Executors.newVirtualThreadPerTaskExecutor(),
         Clock.systemUTC());
   }
@@ -199,6 +206,23 @@ public class ShowJobs {
       final Transcriber transcriber,
       final ExecutorService executor,
       final Clock clock) {
+    this(props, songs, store, media, planner, art, transcriber, null, executor, clock);
+  }
+
+  // One collaborator per step of the job.
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  ShowJobs(
+      final MusicMakerProperties props,
+      final SongStore songs,
+      final ShowStore store,
+      final Media media,
+      final ScenePlanner planner,
+      final ArtClient art,
+      final Transcriber transcriber,
+      final @Nullable Safety safety,
+      final ExecutorService executor,
+      final Clock clock) {
+    this.safety = safety;
     this.props = props;
     this.songs = songs;
     this.store = store;
@@ -217,11 +241,26 @@ public class ShowJobs {
    * @return the id to poll with {@link #get(String)}
    */
   public String submit(final Request request) {
+    return submit(request, false);
+  }
+
+  /**
+   * Starts a slideshow, as {@link #submit(Request)} does. A checked one is a visitor's from
+   * outside: every photo is looked at before it is kept and every painted picture before it is
+   * shown ({@link Safety}). The recording itself is not checked: no model here listens for what
+   * audio must not say.
+   *
+   * @param request what it is made from
+   * @param checked whether the photos and painted pictures are checked
+   * @return the id to poll with {@link #get(String)}
+   */
+  public String submit(final Request request, final boolean checked) {
+    final Safety look = checked ? safety : null;
     final Instant cutoff = clock.instant().minus(RETENTION);
     jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
     final String id = UUID.randomUUID().toString();
     jobs.put(id, new Job(id, Stage.AUDIO, request.title(), 0, 0, null, null));
-    executor.execute(() -> make(id, request));
+    executor.execute(() -> make(id, request, look));
     return id;
   }
 
@@ -307,7 +346,7 @@ public class ShowJobs {
     return Math.clamp(Math.round(seconds / SECONDS_A_SLIDE), FEWEST, Math.max(FEWEST, most));
   }
 
-  private void make(final String id, final Request request) {
+  private void make(final String id, final Request request, final @Nullable Safety look) {
     String title = request.title();
     String error = NO_AUDIO;
     try {
@@ -328,8 +367,8 @@ public class ShowJobs {
       error = painted ? NO_ART : NO_PHOTOS;
       final int slides =
           painted
-              ? paint(id, title, folder, song, request.about(), seconds)
-              : photos(id, title, folder, request.photos());
+              ? paint(id, title, folder, song, request.about(), seconds, look)
+              : photos(id, title, folder, request.photos(), look);
       final Instant now = clock.instant();
       store.save(new Show(id, title, song.map(Song::id).orElse(""), seconds, slides, painted, now));
       jobs.put(id, new Job(id, Stage.DONE, title, slides, slides, null, now));
@@ -337,6 +376,9 @@ public class ShowJobs {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       fail(id, title, error, e);
+    } catch (Safety.Refused e) {
+      // A photo or a painted picture can't be shown: nothing is kept, and the maker is told why.
+      fail(id, title, e.sentence(), e);
     } catch (Exception e) {
       fail(id, title, error, e);
     } finally {
@@ -346,18 +388,33 @@ public class ShowJobs {
     }
   }
 
-  /** The user's photos as slides; ones that can't be read are left out. */
-  private int photos(final String id, final String title, final Path folder, final List<Path> in)
+  /**
+   * The user's photos as slides; ones that can't be read are left out. A checked photo is looked at
+   * as the slide it became, under a name nothing serves, and only then takes its place.
+   */
+  private int photos(
+      final String id,
+      final String title,
+      final Path folder,
+      final List<Path> in,
+      final @Nullable Safety look)
       throws IOException, InterruptedException {
     int kept = 0;
     for (final Path photo : in) {
       jobs.put(id, new Job(id, Stage.PICTURES, title, kept, in.size(), null, null));
+      final Path slide = folder.resolve("slide-" + kept + ".jpg");
+      final Path made = look == null ? slide : folder.resolve(UNSEEN);
       try {
-        media.writeJpeg(photo, folder.resolve("slide-" + kept + ".jpg"), PHOTO_SIDE);
-        kept++;
+        media.writeJpeg(photo, made, PHOTO_SIDE);
       } catch (IOException e) {
         log.warn("ShowJobs: {} skips a photo -- {}", id, e.getMessage());
+        continue;
       }
+      if (look != null) {
+        look.photo(Files.readAllBytes(made));
+        Files.move(made, slide, StandardCopyOption.REPLACE_EXISTING);
+      }
+      kept++;
     }
     if (kept == 0) throw new IOException("no photo could be read");
     return kept;
@@ -370,7 +427,8 @@ public class ShowJobs {
       final Path folder,
       final Optional<Song> song,
       final String about,
-      final double seconds)
+      final double seconds,
+      final @Nullable Safety look)
       throws IOException, InterruptedException {
     // One slideshow is planned and painted at a time: the art server paints one picture at a time,
     // and planning between another's pictures would swap the art model out for the chat model.
@@ -407,7 +465,9 @@ public class ShowJobs {
     for (final String scene : scenes) {
       jobs.put(id, new Job(id, Stage.PICTURES, title, made, total, null, null));
       final Instant began = clock.instant();
-      Files.write(png, art.paint(ArtClient.Kind.SLIDE, scene));
+      final byte[] painted = art.paint(ArtClient.Kind.SLIDE, scene);
+      if (look != null) look.result(painted);
+      Files.write(png, painted);
       pictureMillis.set(Duration.between(began, clock.instant()).toMillis());
       line.painted(id);
       media.writeJpeg(png, folder.resolve("slide-" + made + ".jpg"), PHOTO_SIDE);

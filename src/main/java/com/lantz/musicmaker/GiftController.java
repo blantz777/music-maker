@@ -34,6 +34,7 @@ public class GiftController {
   private final ShowStore shows;
   private final FairShare gate;
   private final Shelf shelf;
+  private final Safety safety;
   private final String publicUrl;
   private final Clock clock;
 
@@ -44,6 +45,8 @@ public class GiftController {
    * @param songs the songs given
    * @param shows their slideshows
    * @param gate says how many gift pages are kept
+   * @param shelf says until when a gift plays
+   * @param safety checks a visitor's words, and knows what was reported
    * @param publicUrl where Music Maker is reached from outside the home network ({@code
    *     music-maker.public-url}), which gift links then start with; blank for none
    */
@@ -54,8 +57,9 @@ public class GiftController {
       final ShowStore shows,
       final FairShare gate,
       final Shelf shelf,
+      final Safety safety,
       @Value("${music-maker.public-url:}") final String publicUrl) {
-    this(gifts, songs, shows, gate, shelf, publicUrl, Clock.systemUTC());
+    this(gifts, songs, shows, gate, shelf, safety, publicUrl, Clock.systemUTC());
   }
 
   GiftController(
@@ -64,8 +68,10 @@ public class GiftController {
       final ShowStore shows,
       final FairShare gate,
       final Shelf shelf,
+      final Safety safety,
       final String publicUrl,
       final Clock clock) {
+    this.safety = safety;
     this.gate = gate;
     this.shelf = shelf;
     this.gifts = gifts;
@@ -93,29 +99,41 @@ public class GiftController {
    * Makes a gift page.
    *
    * @param request the song, and optionally a slideshow, a name and a note
-   * @return 201 {@code {"id"}}; 400 {@code {"error"}} when the song or slideshow can't be given
+   * @return 201 {@code {"id"}}; 400 {@code {"error"}} when the song or slideshow can't be given, or
+   *     a visitor's name or note can't be used
    * @throws IOException if the gift can't be kept
    */
   @PostMapping
   public ResponseEntity<Map<String, String>> create(@RequestBody final Request request)
       throws IOException {
-    final Optional<Song> song = songs.find(clean(request.songId(), SongRequest.NAME_MAX));
+    // A reported song or slideshow is given by nobody but the owner.
+    final Optional<Song> song =
+        songs.find(clean(request.songId(), SongRequest.NAME_MAX)).filter(s -> safety.shown(s.id()));
     if (song.isEmpty()) return problem("That song is gone. Please make it again.");
     final String showId = clean(request.showId(), SongRequest.NAME_MAX);
     if (!showId.isEmpty()
-        && shows.find(showId).filter(s -> s.songId().equals(song.get().id())).isEmpty()) {
+        && shows
+            .find(showId)
+            .filter(s -> s.songId().equals(song.get().id()) && safety.shown(s.id()))
+            .isEmpty()) {
       return problem("That slideshow isn't one of this song's.");
     }
     final String from = clean(request.from(), SongRequest.NAME_MAX);
+    final String note = clean(request.note(), NOTE_MAX);
+    // What a visitor from outside typed is read before the page is made (cluster-build#51).
+    final String unfit = safety.words(from, note);
+    if (unfit != null) return problem(unfit);
     final Gift gift =
         new Gift(
             UUID.randomUUID().toString(),
             song.get().id(),
             showId,
             from.isEmpty() ? song.get().request().from() : from,
-            clean(request.note(), NOTE_MAX),
+            note,
             clock.instant());
     gifts.save(gift);
+    // Who asked for it, kept for the owner alone.
+    safety.record(gift.id(), "gift");
     // A gift is a small file anyone may make: the ones whose song is gone go, and the oldest
     // past the limit.
     gifts.prune(g -> songs.find(g.songId()).isPresent(), gate.gifts());
@@ -133,11 +151,16 @@ public class GiftController {
    *
    * @param id the gift's id
    * @return who it is for and from, the note, the song's title and id, and the slideshow's id
-   *     (empty when there is none, or it is no longer kept); 404 if the gift or its song is gone
+   *     (empty when there is none, or it is no longer kept); 404 if the gift or its song is gone,
+   *     or the gift, its song or its slideshow is reported. The owner sees a reported gift, marked
+   *     {@code reported}
    */
   @GetMapping("/{id}")
   public ResponseEntity<Map<String, String>> gift(@PathVariable final String id) {
-    final Optional<Gift> gift = gifts.find(id);
+    final Optional<Gift> gift =
+        gifts
+            .find(id)
+            .filter(g -> safety.shown(id) && safety.shown(g.songId()) && safety.shown(g.showId()));
     final Optional<Song> song = gift.flatMap(g -> songs.find(g.songId()));
     if (song.isEmpty()) return ResponseEntity.notFound().build();
     final Map<String, String> view = new LinkedHashMap<>();
@@ -149,6 +172,8 @@ public class GiftController {
     view.put("songId", song.get().id());
     view.put("showId", shows.find(gift.get().showId()).map(Show::id).orElse(""));
     shelf.until(gift.get()).ifPresent(end -> view.put("until", end.toString()));
+    // Only the owner is ever shown a reported gift.
+    if (safety.hidden(id)) view.put("reported", "true");
     return ResponseEntity.ok(view);
   }
 

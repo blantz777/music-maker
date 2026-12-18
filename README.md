@@ -136,6 +136,34 @@ That is how it is public: Apache on `www.blantz.net` passes `/music/` on, withou
 proxy has to leave `X-Forwarded-For` on what it passes (Apache's `mod_proxy` adds it by default):
 its last entry is the visitor's address, which the limits per address count by.
 
+## What may be made, and getting something removed
+
+Since cluster-build#51 (`Safety`, `ReportController`, on app-commons' `SafetyCheck`, `Reports` and
+`MakerRecords`; the same for Poster Maker, see its README):
+
+- **Checked, from outside the home network only.** What a visitor types (a song's answers, a
+  slideshow's title and wishes, a gift's names and note, a new name, a word to hear sung) is read
+  by the router's `fast` model before anything is made and before the day's share is used. The
+  lyrics the song model writes from it are read too, before the song is sung. Every photo sent for
+  a slideshow and every picture painted (covers, slides) is looked at by the router's `vision`
+  model. Sexual content, graphic violence, hate and anything that puts a child at risk are
+  refused with a sentence saying so; a check that can't be made refuses too. A recording a visitor
+  sends is not checked: no model here listens for what it says.
+- **Said on the page**: who will see what is made, only people who agreed, and how to get
+  something removed.
+- **Reported.** Every song, slideshow and gift page has "Report or remove this"; a reason is
+  optional. It is hidden at once from everyone but the owner (the home network), in lists, by
+  address, its sound, pictures and film, and a gift page that plays it. The owner sees it marked
+  "reported" and deletes it or puts it back. `POST /api/{songs|shows|gifts}/{id}/report`,
+  `DELETE` the same (owner), `GET /api/reports` (owner). 10 reports an hour per outside address.
+  `creations_reported_total{app="music-maker"}` rises, and the Grafana alert "Creation reported"
+  mails the owner.
+- **Recorded.** The id, time, address, hashed browser key and kind of every song, slideshow and gift,
+  in `safety.records-file`, 30 days, shown by no page but the owner's list of reports.
+- Settings are `music-maker.safety.*` (`enabled`, `url`, `words-timeout-seconds`,
+  `picture-timeout-seconds`, `reports-dir`, `reports-per-address-per-hour`, `records-file`,
+  `record-days`); `enabled=false` turns only the checks off.
+
 ## Gifts
 
 A finished song has "Send as a gift": a page of its own for the person it is for

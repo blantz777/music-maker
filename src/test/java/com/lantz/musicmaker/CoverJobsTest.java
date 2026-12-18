@@ -160,6 +160,51 @@ class CoverJobsTest {
     assertThat(slow.state(ID)).isEqualTo(CoverJobs.State.READY);
     slow.shutdown();
     verify(later).shutdownNow();
-    new CoverJobs(art, media, store).shutdown();
+    new CoverJobs(art, media, store, mock(Safety.class)).shutdown();
+  }
+
+  // -- Checked covers: a visitor's from outside (cluster-build#51) --------------------------------
+
+  private final Safety safety = mock(Safety.class);
+
+  private CoverJobs checking() {
+    return new CoverJobs(art, media, store, safety, new DirectExecutorService());
+  }
+
+  @Test
+  void aCheckedCoverIsLookedAtBeforeItIsKept() throws Exception {
+    final CoverJobs checked = checking();
+    checked.start(song, true);
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(art, safety, media);
+    order.verify(art).paint(ArtClient.Kind.COVER, CoverJobs.prompt(song));
+    order.verify(safety).result(new byte[] {9, 9});
+    order.verify(media).writeJpeg(any(), any(), anyInt());
+    assertThat(checked.state(ID)).isEqualTo(CoverJobs.State.READY);
+  }
+
+  @Test
+  void aRefusedCoverLeavesTheSongWithoutOne() throws Exception {
+    doThrow(new Safety.Refused(Safety.RESULT_REFUSED)).when(safety).result(any());
+    final CoverJobs checked = checking();
+    checked.start(song, true);
+    assertThat(checked.state(ID)).isEqualTo(CoverJobs.State.NONE);
+    verify(media, never()).writeJpeg(any(), any(), anyInt());
+    verify(media, never()).withCover(any(), any(), anyString(), any());
+    // Nothing of the picture is left on disk, and the song is as it was.
+    assertThat(files()).containsExactly(ID + ".json", ID + ".mp3");
+    assertThat(Files.readAllBytes(dir.resolve(ID + ".mp3"))).containsExactly(1);
+  }
+
+  @Test
+  void anUncheckedCoverIsNotLookedAtEvenWhereSafetyIs() throws Exception {
+    final CoverJobs checked = checking();
+    checked.start(song, false);
+    checked.start(song);
+    org.mockito.Mockito.verifyNoInteractions(safety);
+    verify(art, times(2)).paint(any(), anyString());
+    // Asked to check where there is no safety, a cover is painted as an unchecked one.
+    covers.start(song, true);
+    verify(art, times(3)).paint(any(), anyString());
+    assertThat(covers.state(ID)).isEqualTo(CoverJobs.State.READY);
   }
 }

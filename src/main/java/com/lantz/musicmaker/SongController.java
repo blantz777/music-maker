@@ -31,6 +31,7 @@ public class SongController {
   private final FairShare gate;
   private final Shelf shelf;
   private final Keep keep;
+  private final Safety safety;
 
   /**
    * Creates the controller.
@@ -40,6 +41,9 @@ public class SongController {
    * @param covers paints their covers
    * @param makers knows who made each song
    * @param gate decides whether a visitor may make one more
+   * @param shelf drops what gives way
+   * @param keep how long things are kept
+   * @param safety checks a visitor's words, and knows what was reported
    */
   public SongController(
       final SongJobs jobs,
@@ -48,7 +52,9 @@ public class SongController {
       final Makers makers,
       final FairShare gate,
       final Shelf shelf,
-      final Keep keep) {
+      final Keep keep,
+      final Safety safety) {
+    this.safety = safety;
     this.gate = gate;
     this.shelf = shelf;
     this.keep = keep;
@@ -88,9 +94,9 @@ public class SongController {
    * Starts a song.
    *
    * @param request the wizard's answers
-   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing; 429 {@code
-   *     {"error"}} when the visitor has had their share, too many songs are in the making, or as
-   *     many as are kept are kept
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing, or a
+   *     visitor's answers can't be used; 429 {@code {"error"}} when the visitor has had their
+   *     share, too many songs are in the making, or as many as are kept are kept
    * @throws IOException if the maker's oldest song can't be dropped to make room
    */
   @PostMapping("/songs")
@@ -98,6 +104,10 @@ public class SongController {
       throws IOException {
     final String problem = request.problem();
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    // What a visitor from outside typed is read before anything is made of it (cluster-build#51),
+    // and before the day's share is asked for, so that refused words use none of it.
+    final String unfit = safety.words(typed(request));
+    if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     final List<String> kept = store.list().stream().map(Song::id).toList();
     final List<String> unfinished = jobs.unfinished();
     // A maker keeps only so many: their oldest make room, never someone else's.
@@ -111,41 +121,69 @@ public class SongController {
     }
     for (final String old : past) shelf.dropSong(old);
     for (final String old : giving) shelf.dropSong(old);
-    final String id = jobs.submit(request);
+    // A visitor's lyrics and cover are looked at in the job, before they are kept.
+    final String id = safety.checked() ? jobs.submit(request, true) : jobs.submit(request);
     makers.claim(id);
+    // Who asked for it, kept for the owner alone and longer than the song itself.
+    safety.record(id, "song");
     return ResponseEntity.accepted().body(Map.of("id", id));
+  }
+
+  /**
+   * The answers that are free text: everything but the choices from a fixed list, which are used
+   * only as the catalog spells them.
+   */
+  private static String[] typed(final SongRequest r) {
+    return new String[] {
+      r.to(),
+      r.from(),
+      r.toSoundsLike(),
+      r.fromSoundsLike(),
+      r.occasion(),
+      r.relationship(),
+      Catalog.style(r.style()).isPresent() ? "" : r.style(),
+      r.howMet(),
+      r.thinkOf(),
+      r.facts(),
+      r.cover(),
+      r.avoid()
+    };
   }
 
   /**
    * Where a song is.
    *
    * @param id the id {@link #create(SongRequest)} returned
-   * @return the job; 404 if unknown
+   * @return the job; 404 if unknown, or reported
    */
   @GetMapping("/songs/{id}")
   public ResponseEntity<SongJobs.Job> song(@PathVariable final String id) {
-    return ResponseEntity.of(jobs.get(id));
+    return ResponseEntity.of(jobs.get(id).filter(j -> safety.shown(id)));
   }
 
   /**
    * The songs made so far.
    *
    * @return id, title, who it is for, who made it, when, and whether the visitor may rename or
-   *     delete it ({@code mine}); newest first
+   *     delete it ({@code mine}); newest first. A reported song is listed for the owner alone,
+   *     marked {@code reported}
    */
   @GetMapping("/songs")
   public List<Map<String, Object>> songs() {
-    return store.list().stream()
-        .map(
-            s ->
-                Map.<String, Object>of(
-                    "id", s.id(),
-                    "title", s.title(),
-                    "to", s.request().to(),
-                    "by", makers.by(s.id()),
-                    "mine", makers.may(s.id()),
-                    "created", s.created().toString()))
-        .toList();
+    return store.list().stream().filter(s -> safety.shown(s.id())).map(this::view).toList();
+  }
+
+  private Map<String, Object> view(final Song s) {
+    final Map<String, Object> view = new java.util.LinkedHashMap<>();
+    view.put("id", s.id());
+    view.put("title", s.title());
+    view.put("to", s.request().to());
+    view.put("by", makers.by(s.id()));
+    view.put("mine", makers.may(s.id()));
+    view.put("created", s.created().toString());
+    // Only the owner is ever shown a reported song.
+    if (safety.hidden(s.id())) view.put("reported", true);
+    return view;
   }
 
   /**
@@ -153,19 +191,21 @@ public class SongController {
    *
    * @param id the song's id
    * @param body {@code {"title"}}
-   * @return 204 once renamed; 400 without a title; 403 for someone else's; 404 if there is no such
-   *     song
+   * @return 204 once renamed; 400 without a title, or {@code {"error"}} for a visitor's title that
+   *     can't be used; 403 for someone else's; 404 if there is no such song, or it is reported
    * @throws IOException if it can't be written
    */
   @PatchMapping("/songs/{id}")
-  public ResponseEntity<Void> rename(
+  public ResponseEntity<Map<String, String>> rename(
       @PathVariable final String id, @RequestBody final Map<String, String> body)
       throws IOException {
     final String title =
         ShowController.clean(body.getOrDefault("title", ""), ShowController.TITLE_MAX);
     if (title.isEmpty()) return ResponseEntity.badRequest().build();
-    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (store.find(id).isEmpty() || !safety.shown(id)) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    final String unfit = safety.words(title);
+    if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     store.rename(id, title);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
@@ -183,6 +223,7 @@ public class SongController {
     if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     shelf.dropSong(id);
+    safety.restore(id);
     return ResponseEntity.noContent().build();
   }
 
@@ -190,12 +231,13 @@ public class SongController {
    * A finished song's audio.
    *
    * @param id the song's id
-   * @return the MP3, named after the song; 404 if there is none
+   * @return the MP3, named after the song; 404 if there is none, or the song is reported
    */
   @GetMapping("/songs/{id}/audio")
   public ResponseEntity<FileSystemResource> audio(@PathVariable final String id) {
     return store
         .audio(id)
+        .filter(mp3 -> safety.shown(id))
         .map(
             mp3 ->
                 ResponseEntity.ok()
@@ -212,10 +254,12 @@ public class SongController {
    * A finished song's cover, which is painted after the song is made.
    *
    * @param id the song's id
-   * @return 200 with the JPEG; 202 while it is being painted; 404 if there is none
+   * @return 200 with the JPEG; 202 while it is being painted; 404 if there is none, or the song is
+   *     reported
    */
   @GetMapping("/songs/{id}/cover")
   public ResponseEntity<FileSystemResource> cover(@PathVariable final String id) {
+    if (!safety.shown(id)) return ResponseEntity.notFound().build();
     if (covers.state(id) == CoverJobs.State.PAINTING) return ResponseEntity.accepted().build();
     return store
         .cover(id)

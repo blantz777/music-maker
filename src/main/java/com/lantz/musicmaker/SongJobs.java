@@ -79,6 +79,7 @@ public class SongJobs {
   private final MusicClient music;
   private final SongStore store;
   private final CoverJobs covers;
+  private final @Nullable Safety safety;
   private final ExecutorService executor;
   private final Clock clock;
 
@@ -89,18 +90,21 @@ public class SongJobs {
    * @param music plays the song
    * @param store keeps it
    * @param covers paints its cover afterwards
+   * @param safety reads the lyrics written for a visitor from outside
    */
   @Autowired
   public SongJobs(
       final LyricsWriter writer,
       final MusicClient music,
       final SongStore store,
-      final CoverJobs covers) {
+      final CoverJobs covers,
+      final Safety safety) {
     this(
         writer,
         music,
         store,
         covers,
+        safety,
         Executors.newVirtualThreadPerTaskExecutor(),
         Clock.systemUTC());
   }
@@ -112,6 +116,18 @@ public class SongJobs {
       final CoverJobs covers,
       final ExecutorService executor,
       final Clock clock) {
+    this(writer, music, store, covers, null, executor, clock);
+  }
+
+  SongJobs(
+      final LyricsWriter writer,
+      final MusicClient music,
+      final SongStore store,
+      final CoverJobs covers,
+      final @Nullable Safety safety,
+      final ExecutorService executor,
+      final Clock clock) {
+    this.safety = safety;
     this.writer = writer;
     this.music = music;
     this.store = store;
@@ -127,11 +143,25 @@ public class SongJobs {
    * @return the id to poll with {@link #get(String)}
    */
   public String submit(final SongRequest request) {
+    return submit(request, false);
+  }
+
+  /**
+   * Starts a song, as {@link #submit(SongRequest)} does. A checked one is a visitor's from outside:
+   * the lyrics written from their answers are read before they are shown or sung, and the cover is
+   * looked at before it is kept ({@link Safety}).
+   *
+   * @param request the wizard's answers
+   * @param checked whether the lyrics and the cover are checked
+   * @return the id to poll with {@link #get(String)}
+   */
+  public String submit(final SongRequest request, final boolean checked) {
+    final Safety look = checked ? safety : null;
     final Instant cutoff = clock.instant().minus(RETENTION);
     jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
     final String id = UUID.randomUUID().toString();
     jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null));
-    executor.execute(() -> make(id, request));
+    executor.execute(() -> make(id, request, look));
     return id;
   }
 
@@ -167,11 +197,14 @@ public class SongJobs {
         .map(s -> new Job(s.id(), Stage.DONE, s.title(), s.lyrics(), null, s.created()));
   }
 
-  private void make(final String id, final SongRequest request) {
+  private void make(final String id, final SongRequest request, final @Nullable Safety look) {
     Lyrics lyrics = new Lyrics("", "");
     Stage stage = Stage.LYRICS;
     try {
-      lyrics = writer.write(request);
+      final Lyrics written = writer.write(request);
+      // Refused lyrics are shown to nobody, their maker included.
+      if (look != null) look.lyrics(written.title(), written.text());
+      lyrics = written;
       stage = Stage.MUSIC;
       jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null));
       final String style = SongSound.style(request);
@@ -185,7 +218,8 @@ public class SongJobs {
       final Song song = new Song(id, lyrics.title(), lyrics.text(), style, request, now);
       store.save(song, mp3);
       jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, now));
-      covers.start(song);
+      if (look != null) covers.start(song, true);
+      else covers.start(song);
       log.info("SongJobs: {} done, \"{}\", {} bytes", id, lyrics.title(), mp3.length);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -211,6 +245,8 @@ public class SongJobs {
 
   /** A plain sentence for a failure at {@code stage}. */
   static String explain(final Stage stage, final Exception e, final String detail) {
+    // A refusal's message is the sentence for the maker.
+    if (e instanceof Safety.Refused) return detail;
     if (e instanceof HttpTimeoutException
         || detail.toLowerCase(Locale.ROOT).contains("timed out")) {
       return TOO_SLOW;

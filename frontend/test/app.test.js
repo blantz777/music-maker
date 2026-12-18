@@ -781,3 +781,163 @@ describe('the app’s own paths', () => {
     expect(giftLink('g1')).toBe(`${window.location.origin}/?gift=g1`)
   })
 })
+
+describe('reporting a song', () => {
+  const LIST = [{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', mine: false, created: '2026-12-04T10:00:00Z' }]
+  const REPORT = 'POST /api/songs/song-1/report'
+  const RESTORE = 'DELETE /api/songs/song-1/report'
+  const open = async (routes = {}, list = LIST) => {
+    const page = await boot({ 'GET /api/songs': reply(list), 'GET /api/songs/song-1': reply(DONE), ...routes })
+    document.querySelector('.earlier-song').click()
+    await flush()
+    return page
+  }
+
+  it('says on the landing page who may be written about and how something is removed', async () => {
+    await boot()
+    expect(text('consent')).toContain('Only write about people, and use photos of people, who agreed to it.')
+    expect(text('consent')).toContain('are checked')
+    expect(text('consent').replace(/\s+/g, ' ')).toContain('“Report or remove this”: it is hidden at once.')
+  })
+
+  it('hides it at once, with or without a reason, and says so on the landing page', async () => {
+    const ask = vi.spyOn(window, 'prompt').mockReturnValue(null)
+    const { fetchMock } = await open({ [REPORT]: reply(null, { status: 204 }) })
+    // Anyone may report a song, their own or not.
+    expect(visible('btn-song-report')).toBe(true)
+    expect(text('btn-song-report')).toBe('Report or remove this song')
+    expect(visible('btn-song-restore')).toBe(false)
+    expect(visible('song-reported')).toBe(false)
+    expect(document.querySelector('.earlier-sub').textContent).not.toContain('reported')
+    $('btn-song-report').click()
+    await flush()
+    // Cancelled: nothing is sent.
+    expect(ask).toHaveBeenCalledWith('Why should this song be removed? You can leave this empty.')
+    expect(calls(fetchMock, 'POST', '/api/songs/song-1/report')).toHaveLength(0)
+    expect(visible('panel-song')).toBe(true)
+
+    ask.mockReturnValue('  that is me ')
+    $('btn-song-report').click()
+    await flush()
+    const sent = calls(fetchMock, 'POST', '/api/songs/song-1/report')
+    expect(sent).toHaveLength(1)
+    expect(JSON.parse(sent[0][1].body)).toEqual({ reason: 'that is me' })
+    expect(sent[0][1].headers['Content-Type']).toBe('application/json')
+    expect(sent[0][1].headers['X-Maker-Key']).toMatch(/^[0-9a-f]{32}$/)
+    expect(visible('panel-home')).toBe(true)
+    expect(visible('error-box')).toBe(true)
+    expect(text('error-box')).toBe('Thank you. The song is hidden now, and the owner will look at it.')
+    expect($('error-box').classList.contains('note')).toBe(true)
+    // The list was read again: at the start, when the song opened, and now.
+    expect(calls(fetchMock, 'GET', '/api/songs')).toHaveLength(3)
+  })
+
+  it('takes an empty reason, and a song already gone counts as done', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('')
+    const { fetchMock } = await open({ [REPORT]: reply(null, { status: 404 }) })
+    $('btn-song-report').click()
+    await flush()
+    expect(JSON.parse(calls(fetchMock, 'POST', '/api/songs/song-1/report')[0][1].body)).toEqual({ reason: '' })
+    expect(text('error-box')).toContain('hidden now')
+    expect(visible('panel-home')).toBe(true)
+  })
+
+  it('says why a report didn’t go through, as an error', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('')
+    await open({
+      [REPORT]: [
+        reply({ error: 'That’s a lot of reports from one place.' }, { status: 429 }),
+        reply(null, { status: 429 }),
+        reply(null, { status: 500 }),
+        new TypeError('down'),
+        reply(null, { status: 204 }),
+      ],
+    })
+    const expected = [
+      '⚠ That’s a lot of reports from one place.',
+      '⚠ Please try again later.',
+      '⚠ The song couldn’t be reported. Please try again.',
+      '⚠ The Music Maker isn’t answering. Please try again in a minute.',
+    ]
+    for (const message of expected) {
+      $('btn-song-report').click()
+      await flush()
+      expect(text('error-box')).toBe(message)
+      expect(visible('error-box')).toBe(true)
+      expect($('error-box').classList.contains('note')).toBe(false)
+      expect(visible('panel-song')).toBe(true)
+    }
+    $('btn-song-report').click()
+    await flush()
+    expect($('error-box').classList.contains('note')).toBe(true)
+    // After a note, an error is an error again.
+    const { showError } = await import('../src/ui.js')
+    showError('No.')
+    expect(text('error-box')).toBe('⚠ No.')
+    expect($('error-box').classList.contains('note')).toBe(false)
+  })
+
+  it('shows the owner a reported song marked, to delete or put back', async () => {
+    const { fetchMock } = await open({
+      [RESTORE]: [reply(null, { status: 500 }), new TypeError('down'), reply(null, { status: 204 })],
+    }, [{ ...LIST[0], mine: true, reported: true }])
+    expect(document.querySelector('.earlier-sub').textContent).toMatch(/^for Dana · .* · reported$/)
+    expect(visible('btn-song-report')).toBe(false)
+    expect(visible('song-reported')).toBe(true)
+    expect(text('song-reported')).toBe('Reported: hidden from everyone but you.')
+    expect(visible('btn-song-restore')).toBe(true)
+    for (let i = 0; i < 2; i++) {
+      $('btn-song-restore').click()
+      await flush()
+      expect(text('error-box')).toBe('⚠ The song couldn’t be put back. Please try again.')
+      expect(visible('btn-song-restore')).toBe(true)
+    }
+    $('btn-song-restore').click()
+    await flush()
+    const sent = calls(fetchMock, 'DELETE', '/api/songs/song-1/report')
+    expect(sent).toHaveLength(3)
+    expect(sent[2][1].headers['X-Maker-Key']).toMatch(/^[0-9a-f]{32}$/)
+    expect(visible('btn-song-restore')).toBe(false)
+    expect(visible('song-reported')).toBe(false)
+    expect(visible('btn-song-report')).toBe(true)
+    expect(visible('error-box')).toBe(false)
+    expect(visible('panel-song')).toBe(true)
+  })
+
+  it('counts a report already cleared as put back', async () => {
+    await open({ [RESTORE]: reply(null, { status: 404 }) }, [{ ...LIST[0], reported: true }])
+    $('btn-song-restore').click()
+    await flush()
+    expect(visible('btn-song-restore')).toBe(false)
+    expect(visible('btn-song-report')).toBe(true)
+  })
+
+  it('shows a song that isn’t listed, one just made, as not reported', async () => {
+    await open({}, [{ ...LIST[0], id: 'song-2', reported: true }, LIST[0]])
+    expect(visible('btn-song-report')).toBe(true)
+    expect(visible('btn-song-restore')).toBe(false)
+    const { app } = await boot({ 'GET /api/songs/song-9': reply({ ...DONE, id: 'song-9' }) })
+    localStorage.setItem(app.PENDING_KEY, JSON.stringify('song-9'))
+    await boot({ 'GET /api/songs/song-9': reply({ ...DONE, id: 'song-9' }) })
+    expect(visible('panel-song')).toBe(true)
+    expect(visible('btn-song-report')).toBe(true)
+    expect(visible('song-reported')).toBe(false)
+  })
+
+  it('says why a new name can’t be used, in the server’s words', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('For Dana')
+    await boot({
+      'GET /api/songs': reply([{ ...LIST[0], mine: true }]),
+      'PATCH /api/songs/song-1': [
+        reply({ error: 'Those words can’t be used here. Please change them and try again.' }, { status: 400 }),
+        reply(new Error('no body'), { status: 500 }),
+      ],
+    })
+    document.querySelector('#earlier-list .made-rename').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ Those words can’t be used here. Please change them and try again.')
+    document.querySelector('#earlier-list .made-rename').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ That couldn’t be renamed. Please try again.')
+  })
+})

@@ -29,6 +29,7 @@ dependencies {
     // bean on Jackson 2 (build-logic README, "Spring Boot 4 and Jackson").
     implementation 'org.springframework.boot:spring-boot-jackson2'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'io.micrometer:micrometer-core'    // Safety's counters
     implementation 'com.lantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics: the router's Anthropic Messages API
     // What the small apps share: Makers, GuardedFetcher, ArtPainter (and test helpers).
     implementation 'com.lantz:app-commons:1.0.0-SNAPSHOT'

@@ -73,8 +73,10 @@ public class WriteGuard extends OncePerRequestFilter {
       refuse(response, keyless ? HttpStatus.BAD_REQUEST : HttpStatus.TOO_MANY_REQUESTS, refused);
       return;
     }
-    // Making anything is a POST; renaming and deleting one's own are not.
-    final boolean making = "POST".equals(request.getMethod());
+    // Making anything is a POST; renaming and deleting one's own are not, and neither is a report,
+    // which anyone may send from wherever they see the page.
+    final String uri = request.getRequestURI();
+    final boolean making = "POST".equals(request.getMethod()) && !uri.endsWith("/report");
     final boolean outside = HomeNetwork.proxied(request);
     final String way = making ? gate.way(outside, DemoMark.marked(request)) : null;
     if (way != null) {
@@ -87,7 +89,6 @@ public class WriteGuard extends OncePerRequestFilter {
       return;
     }
     // Last, so that a request refused for another reason doesn't use up the page's work.
-    final String uri = request.getRequestURI();
     final String proved =
         making && (uri.endsWith("/api/songs") || uri.endsWith("/api/shows"))
             ? gate.proved(outside, request.getHeader(ProofOfWork.HEADER))

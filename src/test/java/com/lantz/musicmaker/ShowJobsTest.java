@@ -490,7 +490,8 @@ class ShowJobsTest {
     slow.shutdown();
     verify(later).shutdownNow();
     jobs(new DirectExecutorService()).shutdown();
-    new ShowJobs(props, songs, store, media, planner, art, transcriber).shutdown();
+    new ShowJobs(props, songs, store, media, planner, art, transcriber, mock(Safety.class))
+        .shutdown();
   }
 
   @Test
@@ -638,5 +639,169 @@ class ShowJobsTest {
     }
     assertThat(most.get()).isEqualTo(1);
     verify(media, times(2)).video(any(), any(), any(), any());
+  }
+
+  // -- Checked slideshows: a visitor's from outside (cluster-build#51) ----------------------------
+
+  private final Safety safety = mock(Safety.class);
+
+  private ShowJobs checking() {
+    return new ShowJobs(
+        props,
+        songs,
+        store,
+        media,
+        planner,
+        art,
+        transcriber,
+        safety,
+        new DirectExecutorService(),
+        clock);
+  }
+
+  /** The slides in place in the only slideshow's folder, by name. */
+  private List<String> slides() throws IOException {
+    try (var all = Files.walk(dir.resolve("shows"))) {
+      return all.map(p -> p.getFileName().toString())
+          .filter(n -> n.startsWith("slide-"))
+          .sorted()
+          .toList();
+    }
+  }
+
+  @Test
+  void aCheckedPhotoIsLookedAtBeforeItTakesItsPlaceAsASlide() throws Exception {
+    final List<List<String>> inPlace = new ArrayList<>();
+    doAnswer(
+            call -> {
+              inPlace.add(slides());
+              return null;
+            })
+        .when(safety)
+        .photo(any());
+    final List<Path> photos = List.of(upload("a.jpg", 10), upload("b.jpg", 11));
+    jobs = checking();
+    final String id =
+        jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "", photos), true);
+    final Path folder = dir.resolve("shows").resolve(id);
+    // Each photo is looked at as the slide it became, while nothing serves it yet.
+    verify(media).writeJpeg(photos.get(0), folder.resolve(ShowJobs.UNSEEN), 1920);
+    verify(media).writeJpeg(photos.get(1), folder.resolve(ShowJobs.UNSEEN), 1920);
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(safety);
+    order.verify(safety).photo(new byte[] {10});
+    order.verify(safety).photo(new byte[] {11});
+    assertThat(inPlace).containsExactly(List.of(), List.of("slide-0.jpg"));
+    assertThat(Files.readAllBytes(folder.resolve("slide-0.jpg"))).containsExactly(10);
+    assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).containsExactly(11);
+    assertThat(folder.resolve(ShowJobs.UNSEEN)).doesNotExist();
+    assertThat(store.find(id)).contains(new Show(id, "T", "", 100.0, 2, false, NOW));
+    verify(safety, never()).result(any());
+  }
+
+  @Test
+  void aRefusedPhotoEndsTheSlideshowWithItsSentenceAndKeepsNothing() throws Exception {
+    doThrow(new Safety.Refused(Safety.PHOTO_REFUSED)).when(safety).photo(new byte[] {11});
+    final Path audio = upload("a.mp3", 1);
+    final List<Path> photos =
+        List.of(upload("a.jpg", 10), upload("b.jpg", 11), upload("c.jpg", 12));
+    jobs = checking();
+    final String id = jobs.submit(new ShowJobs.Request("T", "", audio, "", photos), true);
+    assertThat(jobs.get(id))
+        .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, Safety.PHOTO_REFUSED, NOW));
+    assertThat(store.find(id)).isEmpty();
+    assertThat(dir.resolve("shows").resolve(id)).doesNotExist();
+    // The photos after it are not looked at, and the uploads are gone.
+    verify(safety, never()).photo(new byte[] {12});
+    assertThat(audio).doesNotExist();
+    for (final Path photo : photos) assertThat(photo).doesNotExist();
+  }
+
+  @Test
+  void aCheckedPhotoThatCantBeReadIsLeftOutUnseen() throws Exception {
+    final List<Path> photos = List.of(upload("a.txt", 10), upload("b.jpg", 11));
+    doThrow(new IOException("not a picture"))
+        .when(media)
+        .writeJpeg(eq(photos.get(0)), any(), anyInt());
+    jobs = checking();
+    final String id =
+        jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "", photos), true);
+    verify(safety, times(1)).photo(any());
+    verify(safety).photo(new byte[] {11});
+    assertThat(store.find(id).orElseThrow().slides()).isEqualTo(1);
+    assertThat(Files.readAllBytes(dir.resolve("shows").resolve(id).resolve("slide-0.jpg")))
+        .containsExactly(11);
+  }
+
+  @Test
+  void aCheckedPaintedPictureIsLookedAtBeforeItIsWritten() throws Exception {
+    final List<List<String>> inPlace = new ArrayList<>();
+    doAnswer(
+            call -> {
+              inPlace.add(slides());
+              return null;
+            })
+        .when(safety)
+        .result(any());
+    when(planner.plan("Slideshow", "a desert road", "", 5)).thenReturn(List.of("one", "two"));
+    jobs = checking();
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request("", "", upload("a.mp3", 1), "a desert road", List.of()), true);
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(art, safety, media);
+    order.verify(art).paint(ArtClient.Kind.SLIDE, "one");
+    order.verify(safety).result("one".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    order.verify(media).writeJpeg(any(), any(), anyInt());
+    order.verify(art).paint(ArtClient.Kind.SLIDE, "two");
+    order.verify(safety).result("two".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    order.verify(media).writeJpeg(any(), any(), anyInt());
+    assertThat(inPlace).containsExactly(List.of(), List.of("slide-0.jpg"));
+    assertThat(store.find(id)).contains(new Show(id, "Slideshow", "", 100.0, 2, true, NOW));
+    verify(safety, never()).photo(any());
+  }
+
+  @Test
+  void aRefusedPaintedPictureEndsTheSlideshowWithItsSentenceAndKeepsNothing() throws Exception {
+    doThrow(new Safety.Refused(Safety.RESULT_UNCHECKED))
+        .when(safety)
+        .result("two".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    when(planner.plan("Slideshow", "a desert road", "", 5))
+        .thenReturn(List.of("one", "two", "three"));
+    jobs = checking();
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request("", "", upload("a.mp3", 1), "a desert road", List.of()), true);
+    assertThat(jobs.get(id))
+        .contains(
+            new ShowJobs.Job(
+                id, ShowJobs.Stage.ERROR, "Slideshow", 0, 0, Safety.RESULT_UNCHECKED, NOW));
+    assertThat(store.find(id)).isEmpty();
+    assertThat(dir.resolve("shows").resolve(id)).doesNotExist();
+    verify(art, never()).paint(ArtClient.Kind.SLIDE, "three");
+    // The line moves on: the next slideshow has nothing ahead of it.
+    assertThat(jobs.ahead("next")).isEqualTo(new ShowJobs.Ahead(0, 0));
+  }
+
+  @Test
+  void anUncheckedSlideshowIsNotLookedAtEvenWhereSafetyIs() throws Exception {
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of("one"));
+    jobs = checking();
+    jobs.submit(
+        new ShowJobs.Request("T", "", upload("a.mp3", 1), "", List.of(upload("a.jpg", 10))), false);
+    final String painted =
+        jobs.submit(new ShowJobs.Request("", "", upload("b.mp3", 1), "a road", List.of()));
+    org.mockito.Mockito.verifyNoInteractions(safety);
+    verify(media, never())
+        .writeJpeg(
+            any(), eq(dir.resolve("shows").resolve(painted).resolve(ShowJobs.UNSEEN)), anyInt());
+    assertThat(store.list()).hasSize(2);
+    // Asked to check where there is no safety, a slideshow is made as an unchecked one.
+    final ShowJobs bare = jobs(new DirectExecutorService());
+    final String id =
+        bare.submit(
+            new ShowJobs.Request("T", "", upload("c.mp3", 1), "", List.of(upload("c.jpg", 12))),
+            true);
+    verify(media)
+        .writeJpeg(any(), eq(dir.resolve("shows").resolve(id).resolve("slide-0.jpg")), eq(1920));
+    assertThat(store.find(id)).isPresent();
   }
 }

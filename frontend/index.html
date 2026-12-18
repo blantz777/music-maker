@@ -94,6 +94,13 @@
           <strong>Your newest 10 songs and 10 slideshows are kept.</strong>
           Making another replaces your oldest. Save a song or a video you want to keep.
         </li>
+        <li id="consent">
+          <strong>Only write about people, and use photos of people, who agreed to it.</strong>
+          The words you type, the lyrics written from them, your photos and the pictures painted
+          here are checked, and what doesn’t belong on a family page is refused. If something
+          here is about you or shows you and you want it gone, open it and choose “Report or
+          remove this”: it is hidden at once.
+        </li>
       </ul>
       <div class="maker-name">
         <label for="maker-name">Your name</label>
@@ -162,6 +169,11 @@
       <audio id="song-audio" controls preload="metadata"></audio>
       <a class="btn-link" id="song-download" download>Download the MP3</a>
       <pre class="lyrics" id="song-lyrics"></pre>
+    </div>
+    <div class="hint report-row">
+      <button type="button" class="report-link" id="btn-song-report">Report or remove this song</button>
+      <span class="hidden" id="song-reported">Reported: hidden from everyone but you.</span>
+      <button type="button" class="btn-outline hidden" id="btn-song-restore">Put it back</button>
     </div>
     <div class="card" id="lyrics-card">
       <div class="card-title">The lyrics as a picture</div>
@@ -242,6 +254,11 @@
       <div class="hint" id="show-video-note"></div>
       <a class="btn-link hidden" id="show-video-link" download>Download the video (MP4)</a>
     </div>
+    <div class="hint report-row">
+      <button type="button" class="report-link" id="btn-show-report">Report or remove this slideshow</button>
+      <span class="hidden" id="show-reported">Reported: hidden from everyone but you.</span>
+      <button type="button" class="btn-outline hidden" id="btn-show-restore">Put it back</button>
+    </div>
     <div class="card hidden" id="show-share">
       <div class="song-title">Share this slideshow</div>
       <div class="hint" id="show-share-hint"></div>
@@ -301,6 +318,11 @@
       <div class="gift-note" id="gift-note-text"></div>
       <button type="button" class="btn" id="btn-gift-open">🎁 Open your gift</button>
       <div class="hint" id="gift-until"></div>
+      <div class="hint report-row">
+        <button type="button" class="report-link" id="btn-gift-report">Report or remove this gift page</button>
+        <span class="hidden" id="gift-reported">Reported: hidden from everyone but you.</span>
+        <button type="button" class="btn-outline hidden" id="btn-gift-restore">Put it back</button>
+      </div>
     </div>
     <div class="hint hidden" id="gift-gone">
       This gift isn’t here any more. Ask whoever sent it for a new link.

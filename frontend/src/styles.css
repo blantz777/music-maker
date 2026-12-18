@@ -305,4 +305,10 @@ input[type="file"] { width: 100%; font-size: 16px; padding: 10px 0; }
 #gift-link { width: 100%; margin: 12px 0; }
 #btn-gift-newshow { margin-top: 12px; }
 /* The person a gift is for only listens and looks. */
-.gift-mode .action-row, .gift-mode #show-video-note, .gift-mode #show-video-link { display: none !important; }
+.gift-mode .action-row, .gift-mode #show-video-note, .gift-mode #show-video-link,
+.gift-mode .report-row { display: none !important; }
+
+/* A report is a quiet link, not a button to press by accident. */
+.report-link { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.report-row .btn-outline { margin-left: 10px; }
+.error-box.note { background: #eef6ee; border-color: #b9d8b9; color: #2f5d2f; }

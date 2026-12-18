@@ -22,6 +22,9 @@ class MusicMakerApplicationTest {
   static void props(final DynamicPropertyRegistry registry) {
     registry.add("cluster.config", () -> "/nonexistent/cluster.properties");
     registry.add("music-maker.songs-dir", songs::toString);
+    registry.add("music-maker.safety.reports-dir", () -> songs.resolve("reports").toString());
+    registry.add(
+        "music-maker.safety.records-file", () -> songs.resolve("records.jsonl").toString());
   }
 
   @Autowired private RestTestClient http;

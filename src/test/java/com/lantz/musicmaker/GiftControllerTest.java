@@ -28,6 +28,10 @@ class GiftControllerTest {
   private final SongStore songs = mock(SongStore.class);
   private final ShowStore shows = mock(ShowStore.class);
   private final com.lantz.appcommons.Makers makers = mock(com.lantz.appcommons.Makers.class);
+  // What reads a visitor's words: fine with everything unless a test says otherwise.
+  private final com.lantz.appcommons.SafetyCheck reader =
+      mock(com.lantz.appcommons.SafetyCheck.class);
+  private final Safety safety = Songs.safety(null, reader, makers);
   private final GiftController controller =
       new GiftController(
           gifts,
@@ -35,6 +39,7 @@ class GiftControllerTest {
           shows,
           Songs.open(makers),
           Songs.shelf(gifts, songs, shows, makers),
+          safety,
           " ",
           Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -78,6 +83,7 @@ class GiftControllerTest {
             shows,
             Songs.open(makers),
             Songs.shelf(gifts, songs, shows, makers),
+            safety,
             " https://example.com/music/ ",
             Clock.fixed(NOW, ZoneOffset.UTC));
     final Map<String, String> made =
@@ -177,5 +183,102 @@ class GiftControllerTest {
     assertThat(controller.gift(GIFT).getBody()).doesNotContainKey("until");
     assertThat(controller.create(new GiftController.Request(SONG, null, null, null)).getBody())
         .doesNotContainKey("until");
+  }
+
+  // -- Safety (cluster-build#51) ------------------------------------------------------------------
+
+  private static com.lantz.appcommons.SafetyCheck.Verdict verdict(
+      final com.lantz.appcommons.SafetyCheck.State state) {
+    return new com.lantz.appcommons.SafetyCheck.Verdict(state, java.util.List.of(), "note");
+  }
+
+  @Test
+  void aVisitorsNameAndNoteAreReadBeforeTheGiftIsKeptAndWhoAskedIsRecorded() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(any(String[].class)))
+        .thenReturn(verdict(com.lantz.appcommons.SafetyCheck.State.OK));
+    final ResponseEntity<Map<String, String>> res =
+        controller.create(new GiftController.Request(SONG, null, " Your brother ", " Hi\nthere "));
+    assertThat(res.getStatusCode().value()).isEqualTo(201);
+    verify(reader).words("Your brother", "Hi\nthere");
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(reader, gifts);
+    order.verify(reader).words(any(String[].class));
+    order.verify(gifts).save(any());
+    final com.lantz.appcommons.MakerRecords.Entry entry = safety.record(saved().id()).orElseThrow();
+    assertThat(entry.address()).isEqualTo(Songs.FROM);
+    assertThat(entry.what()).isEqualTo("gift");
+    assertThat(entry.when()).isEqualTo(Songs.SHELF_NOW);
+  }
+
+  @Test
+  void aNameOrNoteThatCantBeUsedMakesNoGift() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(any(String[].class)))
+        .thenReturn(
+            new com.lantz.appcommons.SafetyCheck.Verdict(
+                com.lantz.appcommons.SafetyCheck.State.REFUSED, java.util.List.of("hate"), "n"));
+    final ResponseEntity<Map<String, String>> refused =
+        controller.create(new GiftController.Request(SONG, null, "B", "x"));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    when(reader.words(any(String[].class)))
+        .thenReturn(verdict(com.lantz.appcommons.SafetyCheck.State.UNKNOWN));
+    assertThat(controller.create(new GiftController.Request(SONG, null, "B", "x")).getBody())
+        .isEqualTo(Map.of("error", Safety.WORDS_UNCHECKED));
+    verify(gifts, never()).save(any());
+    verify(gifts, never()).prune(any(), org.mockito.ArgumentMatchers.anyInt());
+    verify(makers, never()).keyOf(any());
+  }
+
+  @Test
+  void theHomeNetworksGiftIsMadeUnread() throws Exception {
+    assertThat(
+            controller
+                .create(new GiftController.Request(SONG, null, "B", "anything"))
+                .getStatusCode()
+                .value())
+        .isEqualTo(201);
+    org.mockito.Mockito.verifyNoInteractions(reader);
+  }
+
+  @Test
+  void aReportedSongOrSlideshowIsGivenByNobodyButTheOwner() throws Exception {
+    safety.report(SHOW, "");
+    final ResponseEntity<Map<String, String>> show =
+        controller.create(new GiftController.Request(SONG, SHOW, null, null));
+    assertThat(show.getStatusCode().value()).isEqualTo(400);
+    assertThat(show.getBody()).containsEntry("error", "That slideshow isn't one of this song's.");
+    safety.report(SONG, "");
+    final ResponseEntity<Map<String, String>> song =
+        controller.create(new GiftController.Request(SONG, null, null, null));
+    assertThat(song.getStatusCode().value()).isEqualTo(400);
+    assertThat(song.getBody()).containsEntry("error", "That song is gone. Please make it again.");
+    verify(gifts, never()).save(any());
+    when(makers.admin()).thenReturn(true);
+    assertThat(
+            controller
+                .create(new GiftController.Request(SONG, SHOW, null, null))
+                .getStatusCode()
+                .value())
+        .isEqualTo(201);
+  }
+
+  @Test
+  void aGiftPageIsHiddenWhenItOrWhatItPlaysIsReported() throws Exception {
+    when(gifts.find(GIFT))
+        .thenReturn(Optional.of(new Gift(GIFT, SONG, SHOW, "Your brother", "Hi", NOW)));
+    assertThat(controller.gift(GIFT).getBody()).doesNotContainKey("reported");
+    for (final String reported : java.util.List.of(GIFT, SONG, SHOW)) {
+      safety.report(reported, "");
+      assertThat(controller.gift(GIFT).getStatusCode().value()).isEqualTo(404);
+      safety.restore(reported);
+      assertThat(controller.gift(GIFT).getStatusCode().value()).isEqualTo(200);
+    }
+    // The owner sees a reported gift page, marked; one whose song was reported has no mark.
+    when(makers.admin()).thenReturn(true);
+    safety.report(SONG, "");
+    assertThat(controller.gift(GIFT).getBody()).doesNotContainKey("reported").hasSize(7);
+    safety.report(GIFT, "");
+    assertThat(controller.gift(GIFT).getBody()).containsEntry("reported", "true").hasSize(8);
   }
 }

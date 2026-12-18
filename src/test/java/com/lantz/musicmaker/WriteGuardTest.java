@@ -163,4 +163,15 @@ class WriteGuardTest {
     assertThat(sent(outside("POST", "/api/shows/some-id/video", KEY)).getStatus()).isEqualTo(200);
     assertThat(sent(outside("POST", "/api/songs", KEY)).getStatus()).isEqualTo(200);
   }
+
+  @Test
+  void aReportIsTakenFromOutsideAtThePlainAddress() throws Exception {
+    // Anyone may report what they see, wherever they see it: a report makes nothing.
+    for (final String path : List.of("/api/songs/x/report", "/music/api/shows/x/report")) {
+      final MockHttpServletRequest report = new MockHttpServletRequest("POST", path);
+      report.addHeader("X-Forwarded-For", "203.0.113.7");
+      report.addHeader(Makers.KEY_HEADER, KEY);
+      assertThat(sent(report).getStatus()).isEqualTo(200);
+    }
+  }
 }

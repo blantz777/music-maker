@@ -109,6 +109,42 @@ final class Songs {
         makers);
   }
 
+  /** Safety that looks at no picture and reads no words: everything passes. */
+  static Safety safety(final com.lantz.appcommons.Makers makers) {
+    return safety(null, null, makers);
+  }
+
+  /** The address the safety below sees every request come from. */
+  static final String FROM = "203.0.113.7";
+
+  /**
+   * Safety whose pictures are looked at by {@code eyes} and whose words are read by {@code reader}
+   * (either may be missing), with its reports and records in a folder of its own; two reports an
+   * hour from one address, every request from {@link #FROM}, the time fixed at {@link #SHELF_NOW},
+   * and nothing ever counted as gone.
+   */
+  static Safety safety(
+      final com.lantz.appcommons.SafetyCheck eyes,
+      final com.lantz.appcommons.SafetyCheck reader,
+      final com.lantz.appcommons.Makers makers) {
+    final java.nio.file.Path dir =
+        java.nio.file.Path.of(
+            System.getProperty("java.io.tmpdir"),
+            "music-maker-safety-" + java.util.UUID.randomUUID());
+    final java.time.Clock clock = java.time.Clock.fixed(SHELF_NOW, java.time.ZoneOffset.UTC);
+    return new Safety(
+        eyes,
+        reader,
+        new com.lantz.appcommons.Reports(dir.resolve("reports"), clock),
+        new com.lantz.appcommons.MakerRecords(
+            dir.resolve("records.jsonl"), java.time.Duration.ofDays(30), clock),
+        makers,
+        id -> true,
+        2,
+        clock,
+        () -> FROM);
+  }
+
   static MusicMakerProperties props(
       final String lyricsUrl, final String musicUrl, final String dir) {
     return props(lyricsUrl, musicUrl, "http://localhost:1/art", dir);

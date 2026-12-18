@@ -32,6 +32,7 @@ public class SoundController {
   static final int NAME_MAX = 40;
 
   private final MusicClient music;
+  private final Safety safety;
   private final Semaphore turn = new Semaphore(1);
 
   /**
@@ -46,17 +47,20 @@ public class SoundController {
    * Creates the controller.
    *
    * @param music plays the clip
+   * @param safety checks what a visitor asks to hear sung
    */
-  public SoundController(final MusicClient music) {
+  public SoundController(final MusicClient music, final Safety safety) {
     this.music = music;
+    this.safety = safety;
   }
 
   /**
    * Sings a name.
    *
    * @param request the name and how it sounds
-   * @return 200 the clip as MP3; 400 {@code {"error"}} without a name; 429 while another clip is
-   *     being made; 502 when the singer can't be reached
+   * @return 200 the clip as MP3; 400 {@code {"error"}} without a name, or for a visitor's word that
+   *     can't be sung here; 429 while another clip is being made; 502 when the singer can't be
+   *     reached
    * @throws InterruptedException if the wait for the clip is interrupted
    */
   @PostMapping("/api/sounds")
@@ -65,6 +69,9 @@ public class SoundController {
     final String sounds = clean(request.soundsLike());
     final String word = sounds.isEmpty() ? clean(request.name()) : sounds;
     if (word.isEmpty()) return error(HttpStatus.BAD_REQUEST, "A name is needed.");
+    // A visitor's word is read before the singer sings it (cluster-build#51).
+    final String unfit = safety.words(word);
+    if (unfit != null) return error(HttpStatus.BAD_REQUEST, unfit);
     if (!turn.tryAcquire()) {
       return error(
           HttpStatus.TOO_MANY_REQUESTS,

@@ -52,6 +52,7 @@ public class ShowController {
   private final Makers makers;
   private final FairShare gate;
   private final Shelf shelf;
+  private final Safety safety;
   private final String publicUrl;
 
   /**
@@ -63,10 +64,14 @@ public class ShowController {
    * @param fetcher downloads a recording given as a link
    * @param makers knows who made each slideshow
    * @param gate decides whether a visitor may make one more
+   * @param shelf drops what gives way
+   * @param safety checks a visitor's words, and knows what was reported
    * @param publicUrl where Music Maker is reached from outside the home network ({@code
    *     music-maker.public-url}), which a slideshow's link to share then starts with; blank for
    *     none
    */
+  // One collaborator per thing a slideshow needs.
+  @SuppressWarnings("PMD.ExcessiveParameterList")
   @Autowired
   public ShowController(
       final ShowJobs jobs,
@@ -76,7 +81,9 @@ public class ShowController {
       final Makers makers,
       final FairShare gate,
       final Shelf shelf,
+      final Safety safety,
       @Value("${music-maker.public-url:}") final String publicUrl) {
+    this.safety = safety;
     this.publicUrl = publicUrl.strip().replaceAll("/+$", "");
     this.gate = gate;
     this.shelf = shelf;
@@ -98,9 +105,9 @@ public class ShowController {
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
    *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
-   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing; 429 {@code
-   *     {"error"}} when the visitor has had their share, too many slideshows are in the making, or
-   *     as many as are kept are kept
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing, or a
+   *     visitor's words can't be used; 429 {@code {"error"}} when the visitor has had their share,
+   *     too many slideshows are in the making, or as many as are kept are kept
    * @throws IOException if an upload can't be kept
    */
   @PostMapping
@@ -120,6 +127,15 @@ public class ShowController {
     final String song = upload || !link.isEmpty() ? "" : songId.strip();
     final String problem = problem(!song.isEmpty() || upload || !link.isEmpty(), given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
+    // What a visitor from outside typed is read before anything is made of it (cluster-build#51),
+    // and before the day's share is asked for, so that refused words use none of it. The title can
+    // come from the recording's file name or its link, so those are read too.
+    final String unfit =
+        safety.words(
+            clean(title, TITLE_MAX),
+            described,
+            upload ? named(java.util.Objects.requireNonNull(audio)) : link);
+    if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     // Asked before a link is fetched or an upload kept, so that a refusal costs nothing.
     final List<String> all = store.list().stream().map(Show::id).toList();
     final List<String> unfinished = jobs.unfinished();
@@ -152,8 +168,11 @@ public class ShowController {
         new ShowJobs.Request(titled(title, name), song, recording, described, kept);
     for (final String old : past) shelf.dropShow(old);
     for (final String old : giving) shelf.dropShow(old);
-    final String id = jobs.submit(request);
+    // A visitor's photos and painted pictures are looked at in the job, before they are kept.
+    final String id = safety.checked() ? jobs.submit(request, true) : jobs.submit(request);
     makers.claim(id);
+    // Who asked for it, kept for the owner alone and longer than the slideshow itself.
+    safety.record(id, "slideshow");
     return ResponseEntity.accepted().body(Map.of("id", id));
   }
 
@@ -173,18 +192,20 @@ public class ShowController {
    *
    * @param id the slideshow's id
    * @param body {@code {"title"}}
-   * @return 204 once renamed; 400 without a title; 403 for someone else's; 404 if there is no such
-   *     slideshow
+   * @return 204 once renamed; 400 without a title, or {@code {"error"}} for a visitor's title that
+   *     can't be used; 403 for someone else's; 404 if there is no such slideshow, or it is reported
    * @throws IOException if it can't be written
    */
   @PatchMapping("/{id}")
-  public ResponseEntity<Void> rename(
+  public ResponseEntity<Map<String, String>> rename(
       @PathVariable final String id, @RequestBody final Map<String, String> body)
       throws IOException {
     final String title = clean(body.getOrDefault("title", ""), TITLE_MAX);
     if (title.isEmpty()) return ResponseEntity.badRequest().build();
-    if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
+    if (store.find(id).isEmpty() || !shown(id)) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    final String unfit = safety.words(title);
+    if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     store.rename(id, title);
     jobs.forget(id);
     return ResponseEntity.noContent().build();
@@ -203,11 +224,11 @@ public class ShowController {
    * Where a slideshow is.
    *
    * @param id the id {@link #create} returned
-   * @return the job, with what the player needs once it is done; 404 if unknown
+   * @return the job, with what the player needs once it is done; 404 if unknown, or reported
    */
   @GetMapping("/{id}")
   public ResponseEntity<Map<String, Object>> show(@PathVariable final String id) {
-    final Optional<ShowJobs.Job> job = jobs.get(id);
+    final Optional<ShowJobs.Job> job = jobs.get(id).filter(j -> shown(id));
     if (job.isEmpty()) return ResponseEntity.notFound().build();
     final Map<String, Object> view = new LinkedHashMap<>();
     view.put("id", id);
@@ -235,6 +256,8 @@ public class ShowController {
               // the link from its own address.
               if (!publicUrl.isEmpty()) view.put("link", publicUrl + "/?show=" + id);
             });
+    // Only the owner is ever shown a reported slideshow.
+    if (safety.hidden(id)) view.put("reported", true);
     return ResponseEntity.ok(view);
   }
 
@@ -242,22 +265,37 @@ public class ShowController {
    * The slideshows made so far.
    *
    * @return id, title, the song it plays (empty for uploaded audio), picture count and when, newest
-   *     first
+   *     first. A reported slideshow is listed for the owner alone, marked {@code reported}
    */
   @GetMapping
   public List<Map<String, Object>> shows() {
-    return store.list().stream()
-        .map(
-            s ->
-                Map.<String, Object>of(
-                    "id", s.id(),
-                    "title", s.title(),
-                    "songId", s.songId(),
-                    "slides", s.slides(),
-                    "by", makers.by(s.id()),
-                    "mine", makers.may(s.id()),
-                    "created", s.created().toString()))
-        .toList();
+    return store.list().stream().filter(this::shown).map(this::view).toList();
+  }
+
+  private Map<String, Object> view(final Show s) {
+    final Map<String, Object> view = new LinkedHashMap<>();
+    view.put("id", s.id());
+    view.put("title", s.title());
+    view.put("songId", s.songId());
+    view.put("slides", s.slides());
+    view.put("by", makers.by(s.id()));
+    view.put("mine", makers.may(s.id()));
+    view.put("created", s.created().toString());
+    if (safety.hidden(s.id())) view.put("reported", true);
+    return view;
+  }
+
+  /**
+   * Whether the visitor may see a slideshow: a reported one, or one that plays a reported song, is
+   * the owner's alone to look at.
+   */
+  private boolean shown(final Show show) {
+    return safety.shown(show.id()) && safety.shown(show.songId());
+  }
+
+  /** As {@link #shown(Show)}; a slideshow still in the making has no song to go by yet. */
+  private boolean shown(final String id) {
+    return store.find(id).map(this::shown).orElseGet(() -> safety.shown(id));
   }
 
   /**
@@ -265,12 +303,14 @@ public class ShowController {
    *
    * @param id the slideshow's id
    * @return 204 once it is gone; 403 for someone else's; 404 if there is no such slideshow
+   * @throws IOException if its report can't be removed
    */
   @DeleteMapping("/{id}")
-  public ResponseEntity<Void> delete(@PathVariable final String id) {
+  public ResponseEntity<Void> delete(@PathVariable final String id) throws IOException {
     if (store.find(id).isEmpty()) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     shelf.dropShow(id);
+    safety.restore(id);
     return ResponseEntity.noContent().build();
   }
 
@@ -302,11 +342,12 @@ public class ShowController {
    * Starts making a slideshow's MP4.
    *
    * @param id the slideshow's id
-   * @return 202 {@code {"video"}} (making, or ready already); 404 if there is no such slideshow;
-   *     429 {@code {"error"}} when too many MP4s are waiting to be made
+   * @return 202 {@code {"video"}} (making, or ready already); 404 if there is no such slideshow, or
+   *     it is reported; 429 {@code {"error"}} when too many MP4s are waiting to be made
    */
   @PostMapping("/{id}/video")
   public ResponseEntity<Map<String, Object>> film(@PathVariable final String id) {
+    if (!shown(id)) return ResponseEntity.notFound().build();
     final String refused = jobs.video(id) == ShowJobs.Video.NONE ? gate.film(jobs.filming()) : null;
     if (refused != null && store.find(id).isPresent()) {
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("error", refused));
@@ -327,6 +368,7 @@ public class ShowController {
         store.find(id).map(Show::title).orElse("").replaceAll("[^\\p{L}\\p{N} '-]", "").strip();
     return store
         .file(id, "video.mp4")
+        .filter(mp4 -> shown(id))
         .map(
             mp4 ->
                 ResponseEntity.ok()
@@ -344,6 +386,8 @@ public class ShowController {
       final String id, final String name, final String type) {
     return store
         .file(id, name)
+        // A reported slideshow's files are hidden with it.
+        .filter(f -> shown(id))
         .map(
             f ->
                 ResponseEntity.ok()
@@ -371,6 +415,12 @@ public class ShowController {
     final String name = file.substring(Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
     final int dot = name.lastIndexOf('.');
     return clean((dot > 0 ? name.substring(0, dot) : name).replace('_', ' '), TITLE_MAX);
+  }
+
+  /** An upload's file name as it was sent; empty for none. */
+  private static String named(final MultipartFile upload) {
+    final String name = upload.getOriginalFilename();
+    return name == null ? "" : clean(name, TITLE_MAX);
   }
 
   /** One line, without control characters, at most {@code max} long. */

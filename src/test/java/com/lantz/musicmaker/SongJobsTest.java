@@ -167,7 +167,7 @@ class SongJobsTest {
 
   @Test
   void theSpringConstructorAndShutdownWork() {
-    final SongJobs real = new SongJobs(writer, music, store, covers);
+    final SongJobs real = new SongJobs(writer, music, store, covers, mock(Safety.class));
     real.shutdown();
     assertThat(real.get("nope")).isEmpty();
   }
@@ -222,5 +222,79 @@ class SongJobsTest {
             new SongJobs.Job(
                 id, SongJobs.Stage.ERROR, "T", "[Verse 1]\nHi", SongJobs.NO_MUSIC, NOW));
     assertThat(jobs.get(id).orElseThrow().toString()).doesNotContain("10.0.1.246", "/Users");
+  }
+
+  // -- Checked songs: a visitor's from outside (cluster-build#51) ---------------------------------
+
+  private final Safety safety = mock(Safety.class);
+
+  private SongJobs checking() {
+    return new SongJobs(writer, music, store, covers, safety, new DirectExecutorService(), clock);
+  }
+
+  @Test
+  void aCheckedSongsLyricsAreReadBeforeTheyAreSungAndItsCoverIsChecked() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final String id = checking().submit(Songs.dana(), true);
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(writer, safety, music, store);
+    order.verify(writer).write(Songs.dana());
+    order.verify(safety).lyrics("T", "[Verse 1]\nHi");
+    order.verify(music).compose(anyString(), anyString(), anyInt(), anyInt());
+    order.verify(store).save(any(), any());
+    final Song song =
+        new Song(id, "T", "[Verse 1]\nHi", SongSound.style(Songs.dana()), Songs.dana(), NOW);
+    verify(covers).start(song, true);
+    verify(covers, org.mockito.Mockito.never()).start(any());
+  }
+
+  @Test
+  void refusedLyricsAreNeitherShownNorSungNorKept() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    org.mockito.Mockito.doThrow(new Safety.Refused(Safety.LYRICS_REFUSED))
+        .when(safety)
+        .lyrics(any(), any());
+    final SongJobs jobs = checking();
+    final String id = jobs.submit(Songs.dana(), true);
+    assertThat(jobs.get(id))
+        .contains(new SongJobs.Job(id, SongJobs.Stage.ERROR, "", "", Safety.LYRICS_REFUSED, NOW));
+    org.mockito.Mockito.verifyNoInteractions(music, covers);
+    verify(store, org.mockito.Mockito.never()).save(any(), any());
+  }
+
+  @Test
+  void anUncheckedSongIsNotReadEvenWhereSafetyIs() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final SongJobs jobs = checking();
+    jobs.submit(Songs.dana(), false);
+    jobs.submit(Songs.dana());
+    org.mockito.Mockito.verifyNoInteractions(safety);
+    verify(covers, org.mockito.Mockito.times(2)).start(any());
+    verify(covers, org.mockito.Mockito.never())
+        .start(any(), org.mockito.ArgumentMatchers.anyBoolean());
+  }
+
+  @Test
+  void askedToCheckWhereThereIsNoSafetyASongIsMadeAsAnUncheckedOne() throws Exception {
+    when(writer.write(any())).thenReturn(new Lyrics("T", "[Verse 1]\nHi"));
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final String id = jobs.submit(Songs.dana(), true);
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(SongJobs.Stage.DONE);
+    verify(covers).start(any());
+  }
+
+  @Test
+  void aRefusalIsExplainedInItsOwnWords() {
+    assertThat(
+            SongJobs.explain(
+                SongJobs.Stage.LYRICS, new Safety.Refused("It timed out."), "It timed out."))
+        .isEqualTo("It timed out.");
+    assertThat(
+            SongJobs.explain(
+                SongJobs.Stage.MUSIC,
+                new Safety.Refused(Safety.LYRICS_UNCHECKED),
+                Safety.LYRICS_UNCHECKED))
+        .isEqualTo(Safety.LYRICS_UNCHECKED);
   }
 }

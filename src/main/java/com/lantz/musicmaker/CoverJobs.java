@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +44,7 @@ public class CoverJobs {
   private final ArtClient art;
   private final Media media;
   private final SongStore store;
+  private final @Nullable Safety safety;
   private final ExecutorService executor;
 
   /**
@@ -51,10 +53,12 @@ public class CoverJobs {
    * @param art paints the cover
    * @param media sets it into the MP3
    * @param store keeps it
+   * @param safety looks at the cover painted for a visitor from outside
    */
   @Autowired
-  public CoverJobs(final ArtClient art, final Media media, final SongStore store) {
-    this(art, media, store, Executors.newVirtualThreadPerTaskExecutor());
+  public CoverJobs(
+      final ArtClient art, final Media media, final SongStore store, final Safety safety) {
+    this(art, media, store, safety, Executors.newVirtualThreadPerTaskExecutor());
   }
 
   CoverJobs(
@@ -62,6 +66,16 @@ public class CoverJobs {
       final Media media,
       final SongStore store,
       final ExecutorService executor) {
+    this(art, media, store, null, executor);
+  }
+
+  CoverJobs(
+      final ArtClient art,
+      final Media media,
+      final SongStore store,
+      final @Nullable Safety safety,
+      final ExecutorService executor) {
+    this.safety = safety;
     this.art = art;
     this.media = media;
     this.store = store;
@@ -74,7 +88,20 @@ public class CoverJobs {
    * @param song the song
    */
   public void start(final Song song) {
-    if (painting.add(song.id())) executor.execute(() -> paint(song));
+    start(song, false);
+  }
+
+  /**
+   * Starts painting a kept song's cover, as {@link #start(Song)} does. A checked one is for a
+   * visitor from outside: the painted picture is looked at before it is kept ({@link Safety}), and
+   * one that can't be shown leaves the song without a cover.
+   *
+   * @param song the song
+   * @param checked whether the picture is checked
+   */
+  public void start(final Song song, final boolean checked) {
+    final Safety look = checked ? safety : null;
+    if (painting.add(song.id())) executor.execute(() -> paint(song, look));
   }
 
   /**
@@ -98,13 +125,15 @@ public class CoverJobs {
         + "\" in elegant hand lettering across the top. No other words or letters.";
   }
 
-  private void paint(final Song song) {
+  private void paint(final Song song, final @Nullable Safety look) {
     final String id = song.id();
     final Path png = store.file(id, "cover.png");
     final Path jpeg = store.file(id, "cover.jpg");
     final Path mp3 = store.file(id, "cover.mp3");
     try {
-      Files.write(png, art.paint(ArtClient.Kind.COVER, prompt(song)));
+      final byte[] painted = art.paint(ArtClient.Kind.COVER, prompt(song));
+      if (look != null) look.result(painted);
+      Files.write(png, painted);
       media.writeJpeg(png, jpeg, SIDE);
       media.withCover(store.file(id, "mp3"), jpeg, song.title(), mp3);
       if (store.find(id).isEmpty()) {

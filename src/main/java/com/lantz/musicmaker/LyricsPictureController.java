@@ -17,14 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class LyricsPictureController {
 
   private final SongStore store;
+  private final Safety safety;
 
   /**
    * Creates the controller.
    *
    * @param store the kept songs
+   * @param safety knows which songs were reported
    */
-  public LyricsPictureController(final SongStore store) {
+  public LyricsPictureController(final SongStore store, final Safety safety) {
     this.store = store;
+    this.safety = safety;
   }
 
   /**
@@ -32,14 +35,15 @@ public class LyricsPictureController {
    *
    * @param id the song's id
    * @param kind {@code heart} or {@code spiral}
-   * @return the PNG, named after the song; 404 if there is no such song or shape
+   * @return the PNG, named after the song; 404 if there is no such song or shape, or the song is
+   *     reported
    * @throws IOException if the picture can't be written
    */
   @GetMapping("/api/songs/{id}/lyrics/{kind}")
   public ResponseEntity<byte[]> picture(
       @PathVariable final String id, @PathVariable final String kind) throws IOException {
     final Optional<LyricsPicture.Kind> shape = shape(kind);
-    final Optional<Song> song = store.find(id);
+    final Optional<Song> song = store.find(id).filter(s -> safety.shown(id));
     if (shape.isEmpty() || song.isEmpty()) return ResponseEntity.notFound().build();
     final String title = song.get().title();
     return ResponseEntity.ok()

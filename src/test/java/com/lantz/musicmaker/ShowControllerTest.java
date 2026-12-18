@@ -35,6 +35,10 @@ class ShowControllerTest {
   private final ShowJobs jobs = mock(ShowJobs.class);
   private final GuardedFetcher fetcher = mock(GuardedFetcher.class);
   private final Makers makers = mock(Makers.class);
+  // What reads a visitor's words: fine with everything unless a test says otherwise.
+  private final com.lantz.appcommons.SafetyCheck reader =
+      mock(com.lantz.appcommons.SafetyCheck.class);
+  private final Safety safety = Songs.safety(null, reader, makers);
   private ShowStore store;
   private ShowController controller;
 
@@ -51,6 +55,7 @@ class ShowControllerTest {
             makers,
             Songs.open(makers),
             Songs.shelf(store, jobs, makers),
+            safety,
             "");
     when(jobs.submit(any())).thenReturn("id-1");
     when(makers.may(any())).thenReturn(true);
@@ -135,6 +140,7 @@ class ShowControllerTest {
             makers,
             Songs.open(makers),
             Songs.shelf(store, other, makers),
+            safety,
             "")
         .create("", ID, file("memo.m4a", 1), "a road", List.of());
     final ArgumentCaptor<ShowJobs.Request> both = ArgumentCaptor.forClass(ShowJobs.Request.class);
@@ -159,6 +165,7 @@ class ShowControllerTest {
                     makers,
                     Songs.open(makers),
                     Songs.shelf(store, other, makers),
+                    safety,
                     "")
                 .create(" ", "", file(file, 1), "", null);
             final ArgumentCaptor<ShowJobs.Request> sent =
@@ -218,6 +225,7 @@ class ShowControllerTest {
                 makers,
                 Songs.open(makers),
                 Songs.shelf(store, other, makers),
+                safety,
                 "")
             .create("", "", null, "http://10.0.0.1/x.mp3", "", List.of(file("a.jpg", 3)));
     assertThat(res.getStatusCode().value()).isEqualTo(400);
@@ -363,6 +371,7 @@ class ShowControllerTest {
             makers,
             Songs.open(makers),
             Songs.shelf(store, jobs, makers),
+            safety,
             " https://example.com/music/ ");
     assertThat(open.show(ID).getBody())
         .containsEntry("link", "https://example.com/music/?show=" + ID);
@@ -439,6 +448,7 @@ class ShowControllerTest {
             makers,
             gate,
             Songs.shelf(store, jobs, makers),
+            safety,
             "");
     keep();
     when(jobs.unfinished()).thenReturn(List.of("j1"));
@@ -473,6 +483,7 @@ class ShowControllerTest {
             makers,
             gate,
             Songs.shelf(store, jobs, makers),
+            safety,
             "");
     assertThat(held.create("T", "", null, "", null).getStatusCode().value()).isEqualTo(400);
     org.mockito.Mockito.verifyNoInteractions(gate);
@@ -490,6 +501,7 @@ class ShowControllerTest {
             makers,
             gate,
             Songs.shelf(store, jobs, makers),
+            safety,
             "");
     keep();
     when(jobs.film(ID)).thenReturn(true);
@@ -535,5 +547,210 @@ class ShowControllerTest {
     assertThat(store.find(ids[2])).isPresent();
     verify(jobs).forget(ids[1]);
     verify(makers).forget(ids[1]);
+  }
+
+  // -- Safety (cluster-build#51) ------------------------------------------------------------------
+
+  private static final String SONG = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  private static com.lantz.appcommons.SafetyCheck.Verdict verdict(
+      final com.lantz.appcommons.SafetyCheck.State state) {
+    return new com.lantz.appcommons.SafetyCheck.Verdict(state, List.of(), "note");
+  }
+
+  private void visiting(final com.lantz.appcommons.SafetyCheck.State state) throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(any(String[].class))).thenReturn(verdict(state));
+    when(jobs.submit(any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn("id-2");
+  }
+
+  @Test
+  void aVisitorsTitleWishesAndFileNameAreReadBeforeASlideshowIsStarted() throws Exception {
+    visiting(com.lantz.appcommons.SafetyCheck.State.OK);
+    when(makers.keyOf("id-2")).thenReturn("hash");
+    final ResponseEntity<Map<String, String>> res =
+        controller.create(" Road\ttrip ", "", file("My_memo.m4a", 1), " warm  colors ", null);
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    assertThat(res.getBody()).containsEntry("id", "id-2");
+    verify(reader).words("Road trip", "warm colors", "My_memo.m4a");
+    // The photos and painted pictures are looked at in the job.
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(reader, jobs, makers);
+    order.verify(reader).words(any(String[].class));
+    order.verify(jobs).submit(any(), org.mockito.ArgumentMatchers.eq(true));
+    order.verify(makers).claim("id-2");
+    order.verify(makers).keyOf("id-2");
+    verify(jobs, never()).submit(any());
+    assertThat(safety.record("id-2"))
+        .contains(
+            new com.lantz.appcommons.MakerRecords.Entry(
+                "id-2", Songs.SHELF_NOW, Songs.FROM, "hash", "slideshow"));
+  }
+
+  @Test
+  void aVisitorsLinkIsReadInPlaceOfAFileName() throws Exception {
+    visiting(com.lantz.appcommons.SafetyCheck.State.OK);
+    when(fetcher.fetch(any(), any()))
+        .thenReturn(java.net.URI.create("https://example.com/Our_song.mp3"));
+    controller.create("", "", null, " https://example.com/Our_song.mp3 ", "", null);
+    verify(reader).words("", "", "https://example.com/Our_song.mp3");
+    // A song needs neither.
+    controller.create("T", SONG, null, "", "", null);
+    verify(reader).words("T", "", "");
+  }
+
+  @Test
+  void wordsThatCantBeUsedStartNothingKeepNoUploadAndCostNoneOfTheVisitorsShare() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final ShowController held =
+        new ShowController(
+            jobs,
+            store,
+            Songs.props("l", "m", dir.toString()),
+            fetcher,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            safety,
+            "");
+    visiting(com.lantz.appcommons.SafetyCheck.State.REFUSED);
+    final ResponseEntity<Map<String, String>> refused =
+        held.create("T", "", file("memo.m4a", 1), "x", List.of(file("a.jpg", 3)));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    visiting(com.lantz.appcommons.SafetyCheck.State.UNKNOWN);
+    final ResponseEntity<Map<String, String>> unchecked =
+        held.create("T", "", null, "https://example.com/a.mp3", "x", null);
+    assertThat(unchecked.getStatusCode().value()).isEqualTo(400);
+    assertThat(unchecked.getBody()).isEqualTo(Map.of("error", Safety.WORDS_UNCHECKED));
+    org.mockito.Mockito.verifyNoInteractions(gate, fetcher);
+    verify(jobs, never()).submit(any());
+    verify(jobs, never()).submit(any(), org.mockito.ArgumentMatchers.anyBoolean());
+    verify(makers, never()).claim(any());
+    verify(makers, never()).keyOf(any());
+    assertThat(dir.resolve("tmp")).doesNotExist();
+  }
+
+  @Test
+  void theHomeNetworksWordsAndSlideshowsAreNotChecked() throws Exception {
+    when(reader.words(any(String[].class)))
+        .thenReturn(verdict(com.lantz.appcommons.SafetyCheck.State.REFUSED));
+    assertThat(controller.create("T", "", file("memo.m4a", 1), "x", null).getStatusCode().value())
+        .isEqualTo(202);
+    verify(jobs).submit(any());
+    verify(jobs, never()).submit(any(), org.mockito.ArgumentMatchers.anyBoolean());
+    keep();
+    assertThat(controller.rename(ID, Map.of("title", "New")).getStatusCode().value())
+        .isEqualTo(204);
+    org.mockito.Mockito.verifyNoInteractions(reader);
+    assertThat(safety.record("id-1").orElseThrow().what()).isEqualTo("slideshow");
+  }
+
+  @Test
+  void aVisitorsNewNameIsReadBeforeTheSlideshowIsRenamed() throws Exception {
+    keep();
+    visiting(com.lantz.appcommons.SafetyCheck.State.REFUSED);
+    final ResponseEntity<Map<String, String>> refused =
+        controller.rename(ID, Map.of("title", " New\nname "));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    verify(reader).words("New name");
+    assertThat(store.find(ID).orElseThrow().title()).isEqualTo("Dana's \"Day\": 1/2");
+    verify(jobs, never()).forget(any());
+    visiting(com.lantz.appcommons.SafetyCheck.State.OK);
+    final ResponseEntity<Map<String, String>> renamed =
+        controller.rename(ID, Map.of("title", "New name"));
+    assertThat(renamed.getStatusCode().value()).isEqualTo(204);
+    assertThat(renamed.getBody()).isNull();
+    assertThat(store.find(ID).orElseThrow().title()).isEqualTo("New name");
+    // Someone else's slideshow is refused before the model is asked about it.
+    when(makers.may(ID)).thenReturn(false);
+    assertThat(controller.rename(ID, Map.of("title", "Theirs")).getStatusCode().value())
+        .isEqualTo(403);
+    verify(reader, never()).words("Theirs");
+  }
+
+  private void assertHidden() throws Exception {
+    org.mockito.Mockito.clearInvocations(jobs);
+    assertThat(controller.shows()).isEmpty();
+    assertThat(controller.show(ID).getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.audio(ID).getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.slide(ID, 0).getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.video(ID).getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.film(ID).getStatusCode().value()).isEqualTo(404);
+    verify(jobs, never()).film(any());
+    assertThat(controller.rename(ID, Map.of("title", "New")).getStatusCode().value())
+        .isEqualTo(404);
+    assertThat(store.find(ID).orElseThrow().title()).isNotEqualTo("New");
+  }
+
+  private void assertShown() throws Exception {
+    assertThat(controller.shows()).hasSize(1);
+    assertThat(controller.show(ID).getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.audio(ID).getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.slide(ID, 0).getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.video(ID).getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.film(ID).getStatusCode().value()).isEqualTo(202);
+  }
+
+  private void keepWithVideo(final String songId) throws Exception {
+    keep();
+    store.save(new Show(ID, "Kept", songId, 28.0, 3, false, NOW));
+    Files.write(dir.resolve(ID).resolve("video.mp4"), new byte[] {4});
+    when(jobs.get(ID))
+        .thenReturn(
+            Optional.of(new ShowJobs.Job(ID, ShowJobs.Stage.DONE, "Kept", 3, 3, null, NOW)));
+    when(jobs.film(ID)).thenReturn(true);
+    when(jobs.video(ID)).thenReturn(ShowJobs.Video.READY);
+  }
+
+  @Test
+  void aReportedSlideshowIsHiddenFromEveryoneButTheOwner() throws Exception {
+    keepWithVideo("");
+    // Nobody reported it: it is shown without a mark.
+    assertShown();
+    assertThat(controller.shows().get(0)).doesNotContainKey("reported").hasSize(7);
+    assertThat(controller.show(ID).getBody()).doesNotContainKey("reported");
+    safety.report(ID, "");
+    // Gone for everyone, its maker included.
+    assertHidden();
+    // The owner still sees it, marked.
+    when(makers.admin()).thenReturn(true);
+    assertShown();
+    assertThat(controller.shows().get(0)).containsEntry("reported", true).hasSize(8);
+    assertThat(controller.show(ID).getBody()).containsEntry("reported", true);
+  }
+
+  @Test
+  void aSlideshowThatPlaysAReportedSongIsHiddenWithIt() throws Exception {
+    keepWithVideo(SONG);
+    assertShown();
+    safety.report(SONG, "");
+    assertHidden();
+    // The owner sees it without a mark: it was the song that was reported.
+    when(makers.admin()).thenReturn(true);
+    assertShown();
+    assertThat(controller.shows().get(0)).doesNotContainKey("reported");
+    assertThat(controller.show(ID).getBody()).doesNotContainKey("reported");
+  }
+
+  @Test
+  void aReportedIdIsHiddenEvenWhileNoSlideshowIsKeptUnderIt() throws Exception {
+    when(jobs.get("j1"))
+        .thenReturn(
+            Optional.of(new ShowJobs.Job("j1", ShowJobs.Stage.PICTURES, "T", 1, 4, null, null)));
+    assertThat(controller.show("j1").getStatusCode().value()).isEqualTo(200);
+    safety.report("j1", "");
+    assertThat(controller.show("j1").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void deletingAReportedSlideshowForgetsItsReport() throws Exception {
+    keep();
+    safety.report(ID, "");
+    // Its maker may still take it away.
+    assertThat(controller.delete(ID).getStatusCode().value()).isEqualTo(204);
+    assertThat(store.find(ID)).isEmpty();
+    assertThat(safety.hidden(ID)).isFalse();
+    assertThat(safety.reports()).isEmpty();
   }
 }

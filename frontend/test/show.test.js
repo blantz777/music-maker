@@ -741,3 +741,59 @@ describe('sharing a slideshow', () => {
     expect(text('error-box')).toContain('That slideshow isn’t here any more')
   })
 })
+
+describe('reporting a slideshow', () => {
+  it('hides it at once and goes back to the lists', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue(' that is me ')
+    const { fetchMock } = await openKept({ 'POST /api/shows/show-1/report': reply(null, { status: 204 }) })
+    expect(visible('btn-show-report')).toBe(true)
+    expect(text('btn-show-report')).toBe('Report or remove this slideshow')
+    expect(visible('show-reported')).toBe(false)
+    expect(visible('btn-show-restore')).toBe(false)
+    expect(document.querySelector('#shows-list .earlier-sub').textContent).not.toContain('reported')
+    window.HTMLMediaElement.prototype.pause.mockClear()
+    $('btn-show-report').click()
+    await flush()
+    expect(window.prompt).toHaveBeenCalledWith('Why should this slideshow be removed? You can leave this empty.')
+    const sent = calls(fetchMock, 'POST', '/api/shows/show-1/report')
+    expect(sent).toHaveLength(1)
+    expect(JSON.parse(sent[0][1].body)).toEqual({ reason: 'that is me' })
+    // The slideshow stops and the lists are read again: at the start, when it opened, and now.
+    expect(window.HTMLMediaElement.prototype.pause).toHaveBeenCalled()
+    expect(visible('panel-home')).toBe(true)
+    expect(text('error-box')).toBe('Thank you. The slideshow is hidden now, and the owner will look at it.')
+    expect($('error-box').classList.contains('note')).toBe(true)
+    expect(calls(fetchMock, 'GET', '/api/shows')).toHaveLength(3)
+  })
+
+  it('says so when it couldn’t be reported, and stays on the slideshow', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('')
+    await openKept({ 'POST /api/shows/show-1/report': reply(null, { status: 500 }) })
+    $('btn-show-report').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ The slideshow couldn’t be reported. Please try again.')
+    expect(visible('panel-show')).toBe(true)
+  })
+
+  it('shows the owner a reported slideshow marked, to delete or put back', async () => {
+    const { fetchMock } = await openKept({
+      'GET /api/shows': reply([{ ...KEPT[0], reported: true }]),
+      'GET /api/shows/show-1': reply({ ...SHOW, reported: true }),
+      'DELETE /api/shows/show-1/report': [reply(null, { status: 500 }), reply(null, { status: 204 })],
+    })
+    expect(document.querySelector('#shows-list .earlier-sub').textContent).toMatch(/^3 pictures · by Ann · .* · reported$/)
+    expect(visible('btn-show-report')).toBe(false)
+    expect(visible('show-reported')).toBe(true)
+    expect(visible('btn-show-restore')).toBe(true)
+    $('btn-show-restore').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ The slideshow couldn’t be put back. Please try again.')
+    $('btn-show-restore').click()
+    await flush()
+    expect(calls(fetchMock, 'DELETE', '/api/shows/show-1/report')).toHaveLength(2)
+    expect(visible('btn-show-restore')).toBe(false)
+    expect(visible('show-reported')).toBe(false)
+    expect(visible('btn-show-report')).toBe(true)
+    expect(visible('panel-show')).toBe(true)
+  })
+})

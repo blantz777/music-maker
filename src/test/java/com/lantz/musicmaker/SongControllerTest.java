@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.lantz.appcommons.Makers;
+import com.lantz.appcommons.SafetyCheck;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -22,6 +23,9 @@ class SongControllerTest {
   private final SongStore store = mock(SongStore.class);
   private final CoverJobs covers = mock(CoverJobs.class);
   private final Makers makers = mock(Makers.class);
+  // What reads a visitor's words: fine with everything unless a test says otherwise.
+  private final SafetyCheck reader = mock(SafetyCheck.class);
+  private final Safety safety = Songs.safety(null, reader, makers);
   private final SongController controller =
       new SongController(
           jobs,
@@ -30,7 +34,8 @@ class SongControllerTest {
           makers,
           Songs.open(makers),
           Songs.shelf(store, jobs, makers),
-          Songs.keep());
+          Songs.keep(),
+          safety);
   private final Song kept = new Song("s1", "T", "L", "s", Songs.dana(), NOW);
 
   {
@@ -229,7 +234,14 @@ class SongControllerTest {
     final FairShare gate = mock(FairShare.class);
     final SongController held =
         new SongController(
-            jobs, store, covers, makers, gate, Songs.shelf(store, jobs, makers), Songs.keep());
+            jobs,
+            store,
+            covers,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            Songs.keep(),
+            safety);
     final Song newer = new Song("s2", "T2", "L", "s", Songs.dana(), NOW);
     when(store.list()).thenReturn(List.of(newer, kept));
     when(makers.past(List.of("s2", "s1"))).thenReturn(List.of("s1"));
@@ -252,7 +264,14 @@ class SongControllerTest {
     final FairShare gate = mock(FairShare.class);
     final SongController held =
         new SongController(
-            jobs, store, covers, makers, gate, Songs.shelf(store, jobs, makers), Songs.keep());
+            jobs,
+            store,
+            covers,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            Songs.keep(),
+            safety);
     assertThat(held.create(Songs.bare("", "Brian")).getStatusCode().value()).isEqualTo(400);
     org.mockito.Mockito.verifyNoInteractions(gate);
   }
@@ -304,5 +323,202 @@ class SongControllerTest {
     assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(429);
     org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
         .remove(org.mockito.ArgumentMatchers.any());
+  }
+
+  // -- Safety (cluster-build#51) ------------------------------------------------------------------
+
+  private static SafetyCheck.Verdict verdict(final SafetyCheck.State state, final String... found) {
+    return new SafetyCheck.Verdict(state, List.of(found), "note");
+  }
+
+  private static String[] anyWords() {
+    return org.mockito.ArgumentMatchers.any(String[].class);
+  }
+
+  @Test
+  void aVisitorsAnswersAreReadBeforeASongIsStartedAndWhoAskedIsRecorded() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(makers.keyOf("id-1")).thenReturn("hash");
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    when(jobs.submit(Songs.dana(), true)).thenReturn("id-1");
+    assertThat(controller.create(Songs.dana()).getBody()).containsEntry("id", "id-1");
+    // Every answer that is free text, and none of the choices from a list ("country", "male").
+    org.mockito.Mockito.verify(reader)
+        .words(
+            "Dana",
+            "Brian",
+            "",
+            "",
+            "Birthday",
+            "sister",
+            "",
+            "shared a bunk bed in Ohio",
+            "her laugh",
+            "loves kayaking",
+            "a red kayak on a lake",
+            "her ex Kevin");
+    // The lyrics and the cover are looked at in the job.
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(reader, jobs, makers);
+    order.verify(reader).words(anyWords());
+    order.verify(jobs).submit(Songs.dana(), true);
+    order.verify(makers).claim("id-1");
+    order.verify(makers).keyOf("id-1");
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).submit(Songs.dana());
+    assertThat(safety.record("id-1"))
+        .contains(
+            new com.lantz.appcommons.MakerRecords.Entry(
+                "id-1", Songs.SHELF_NOW, Songs.FROM, "hash", "song"));
+  }
+
+  @Test
+  void aStyleAndPronunciationsAVisitorTypedAreReadToo() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    final SongRequest typed =
+        new SongRequest(
+            "Dana",
+            "Brian",
+            "DAY-nuh",
+            "BRY-un",
+            "",
+            "",
+            "sea shanty",
+            "male",
+            "funny",
+            "upbeat",
+            "medium",
+            "",
+            "",
+            "",
+            "",
+            "plenty",
+            "");
+    when(jobs.submit(typed, true)).thenReturn("id-1");
+    assertThat(controller.create(typed).getStatusCode().value()).isEqualTo(202);
+    org.mockito.Mockito.verify(reader)
+        .words("Dana", "Brian", "DAY-nuh", "BRY-un", "", "", "sea shanty", "", "", "", "", "");
+  }
+
+  @Test
+  void answersThatCantBeUsedStartNothingAndCostNoneOfTheVisitorsShare() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final SongController held =
+        new SongController(
+            jobs,
+            store,
+            covers,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            Songs.keep(),
+            safety);
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.REFUSED, "sexual"));
+    final ResponseEntity<Map<String, String>> refused = held.create(Songs.dana());
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.UNKNOWN));
+    final ResponseEntity<Map<String, String>> unchecked = held.create(Songs.dana());
+    assertThat(unchecked.getStatusCode().value()).isEqualTo(400);
+    assertThat(unchecked.getBody()).isEqualTo(Map.of("error", Safety.WORDS_UNCHECKED));
+    org.mockito.Mockito.verifyNoInteractions(gate, jobs);
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never())
+        .claim(org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never())
+        .keyOf(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void theHomeNetworksAnswersAndSongsAreNotChecked() throws Exception {
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.REFUSED, "hate"));
+    when(jobs.submit(Songs.dana())).thenReturn("id-1");
+    assertThat(controller.create(Songs.dana()).getStatusCode().value()).isEqualTo(202);
+    org.mockito.Mockito.verify(jobs).submit(Songs.dana());
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never())
+        .submit(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
+    // It renames unread too, and is recorded all the same.
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(makers.may("s1")).thenReturn(true);
+    assertThat(controller.rename("s1", Map.of("title", "New")).getStatusCode().value())
+        .isEqualTo(204);
+    org.mockito.Mockito.verifyNoInteractions(reader);
+    assertThat(safety.record("id-1")).isPresent();
+  }
+
+  @Test
+  void aVisitorsNewNameIsReadBeforeTheSongIsRenamed() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(makers.may("s1")).thenReturn(true);
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.REFUSED, "hate"));
+    final ResponseEntity<Map<String, String>> refused =
+        controller.rename("s1", Map.of("title", " New\nname "));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    org.mockito.Mockito.verify(reader).words("New name");
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .rename(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).forget("s1");
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    final ResponseEntity<Map<String, String>> renamed =
+        controller.rename("s1", Map.of("title", "New name"));
+    assertThat(renamed.getStatusCode().value()).isEqualTo(204);
+    assertThat(renamed.getBody()).isNull();
+    org.mockito.Mockito.verify(store).rename("s1", "New name");
+    // Someone else's song is refused before the model is asked about it.
+    when(makers.may("s1")).thenReturn(false);
+    assertThat(controller.rename("s1", Map.of("title", "Theirs")).getStatusCode().value())
+        .isEqualTo(403);
+    org.mockito.Mockito.verify(reader, org.mockito.Mockito.never()).words("Theirs");
+  }
+
+  @Test
+  void aReportedSongIsHiddenFromEveryoneButTheOwner() throws Exception {
+    when(store.list()).thenReturn(List.of(kept));
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(store.audio("s1")).thenReturn(Optional.of(Path.of("/songs/s1.mp3")));
+    when(store.cover("s1")).thenReturn(Optional.of(Path.of("/songs/s1.jpg")));
+    when(jobs.get("s1"))
+        .thenReturn(Optional.of(new SongJobs.Job("s1", SongJobs.Stage.DONE, "T", "L", null, NOW)));
+    when(makers.may("s1")).thenReturn(true);
+    // Nobody reported it: it is listed without a mark.
+    assertThat(controller.songs()).hasSize(1);
+    assertThat(controller.songs().get(0)).doesNotContainKey("reported").hasSize(6);
+    safety.report("s1", "");
+
+    // Gone for everyone, its maker included.
+    assertThat(controller.songs()).isEmpty();
+    assertThat(controller.song("s1").getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.audio("s1").getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.cover("s1").getStatusCode().value()).isEqualTo(404);
+    when(covers.state("s1")).thenReturn(CoverJobs.State.PAINTING);
+    assertThat(controller.cover("s1").getStatusCode().value()).isEqualTo(404);
+    assertThat(controller.rename("s1", Map.of("title", "New")).getStatusCode().value())
+        .isEqualTo(404);
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .rename(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+    // The owner still sees it, marked.
+    when(makers.admin()).thenReturn(true);
+    when(covers.state("s1")).thenReturn(CoverJobs.State.READY);
+    assertThat(controller.songs()).hasSize(1);
+    assertThat(controller.songs().get(0)).containsEntry("reported", true).hasSize(7);
+    assertThat(controller.song("s1").getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.audio("s1").getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.cover("s1").getStatusCode().value()).isEqualTo(200);
+    assertThat(controller.rename("s1", Map.of("title", "New")).getStatusCode().value())
+        .isEqualTo(204);
+  }
+
+  @Test
+  void deletingAReportedSongForgetsItsReport() throws Exception {
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(makers.may("s1")).thenReturn(true);
+    safety.report("s1", "");
+    // Its maker may still take it away.
+    assertThat(controller.delete("s1").getStatusCode().value()).isEqualTo(204);
+    org.mockito.Mockito.verify(store).remove("s1");
+    assertThat(safety.hidden("s1")).isFalse();
+    assertThat(safety.reports()).isEmpty();
   }
 }

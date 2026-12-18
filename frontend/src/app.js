@@ -3,8 +3,8 @@
 // this service's own /api. Slideshows are in show.js.
 
 import {
-  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, rest, row,
-  setMakerName, showError, sleep, visiting,
+  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
+  reportedMark, reporting, rest, row, setMakerName, showError, sleep, visiting,
 } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
 import { openKept, openShowForm, startShows } from './show.js'
@@ -82,6 +82,8 @@ let step = 0
 let choices = {}
 let run = 0
 let coverRun = 0
+// The songs as last listed: the list says which of them were reported.
+let listed = []
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -324,6 +326,8 @@ function showSong(job) {
   el('song-lyrics').textContent = job.lyrics
   el('btn-song-show').dataset.id = job.id
   el('btn-song-show').dataset.title = job.title
+  // A reported song is shown to the owner alone, who deletes it or puts it back.
+  reportRow('song', listed.find(s => s.id === job.id)?.reported)
   // The person a gift is for sees the heart without asking.
   lyricsCard(job.id, 'song', document.body.classList.contains('gift-mode') ? 'heart' : '')
   panel('song')
@@ -392,8 +396,9 @@ async function loadEarlier() {
     const res = await fetch(api('api/songs'), { headers: maker() })
     if (res.ok) songs = await res.json()
   } catch { /* the list is a nicety */ }
+  listed = songs
   el('earlier-list').innerHTML = songs.map(s =>
-    row(s.id, s.title, `for ${s.to} · ${by(s)}${new Date(s.created).toLocaleDateString()}`, s.mine)).join('')
+    row(s.id, s.title, `for ${s.to} · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
   el('earlier').classList.toggle('hidden', !songs.length)
 }
 
@@ -415,6 +420,7 @@ function startOver() {
 export async function start() {
   answers = { ...DEFAULTS, ...load(ANSWERS_KEY) }
   step = 0
+  listed = []
   el('maker-name').value = makerName()
   el('maker-name').addEventListener('input', e => setMakerName(e.target.value))
   el('step-form').addEventListener('submit', next)
@@ -442,6 +448,11 @@ export async function start() {
     lyrics: id => lyricsCard(id, 'show', 'heart'),
     newShow: song => openShowForm(song),
     back: song => openSong(song.id),
+  })
+  // A reported song is hidden at once: the page goes back to the lists, which no longer have it.
+  reporting('song', 'song', () => `api/songs/${el('btn-song-show').dataset.id}`, () => {
+    home()
+    loadEarlier()
   })
   el('btn-home-song').addEventListener('click', () => wizard(0))
   const shows = startShows({ home, gift: openGiftForm })

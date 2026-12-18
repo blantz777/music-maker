@@ -15,7 +15,10 @@ class LyricsPictureControllerTest {
   private static final String LYRICS = "[Verse 1]\nHi Dana\nHappy birthday to you";
 
   private final SongStore store = mock(SongStore.class);
-  private final LyricsPictureController controller = new LyricsPictureController(store);
+  private final com.lantz.appcommons.Makers makers =
+      org.mockito.Mockito.mock(com.lantz.appcommons.Makers.class);
+  private final Safety safety = Songs.safety(makers);
+  private final LyricsPictureController controller = new LyricsPictureController(store, safety);
 
   private void keep(final String id, final String title) {
     when(store.find(id))
@@ -69,5 +72,14 @@ class LyricsPictureControllerTest {
     assertThat(LyricsPictureController.fileName(" A/B: \"C\" é-1 ", "heart"))
         .isEqualTo("AB C é-1 heart.png");
     assertThat(LyricsPictureController.fileName("?!", "spiral")).isEqualTo("song spiral.png");
+  }
+
+  @Test
+  void aReportedSongsLyricsAreTheOwnersAlone() throws Exception {
+    keep("s1", "T");
+    safety.report("s1", "");
+    assertThat(controller.picture("s1", "heart").getStatusCode().value()).isEqualTo(404);
+    when(makers.admin()).thenReturn(true);
+    assertThat(controller.picture("s1", "heart").getStatusCode().value()).isEqualTo(200);
   }
 }

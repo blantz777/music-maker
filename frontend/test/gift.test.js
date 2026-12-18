@@ -227,3 +227,59 @@ describe('opening a gift', () => {
     expect(visible('gift-gone')).toBe(true)
   })
 })
+
+describe('reporting a gift page', () => {
+  const open = async (gift, routes = {}) => {
+    window.history.pushState({}, '', '/?gift=g1')
+    const page = await boot({ ...ROUTES, 'GET /api/gifts/g1': reply(gift), ...routes })
+    await flush()
+    return page
+  }
+
+  it('hides the gift at once and says so', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue(' not for me ')
+    const { fetchMock } = await open(GIFT, { 'POST /api/gifts/g1/report': reply(null, { status: 204 }) })
+    expect(visible('btn-gift-report')).toBe(true)
+    expect(text('btn-gift-report')).toBe('Report or remove this gift page')
+    expect(visible('gift-reported')).toBe(false)
+    expect(visible('btn-gift-restore')).toBe(false)
+    $('btn-gift-report').click()
+    await flush()
+    expect(window.prompt).toHaveBeenCalledWith('Why should this gift page be removed? You can leave this empty.')
+    const sent = calls(fetchMock, 'POST', '/api/gifts/g1/report')
+    expect(sent).toHaveLength(1)
+    expect(JSON.parse(sent[0][1].body)).toEqual({ reason: 'not for me' })
+    expect(visible('gift-card')).toBe(false)
+    expect(visible('panel-gift')).toBe(true)
+    expect(text('error-box')).toBe('Thank you. The gift page is hidden now, and the owner will look at it.')
+    expect($('error-box').classList.contains('note')).toBe(true)
+  })
+
+  it('says so when it couldn’t be reported, and keeps the gift on the page', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('')
+    await open(GIFT, { 'POST /api/gifts/g1/report': reply(null, { status: 500 }) })
+    $('btn-gift-report').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ The gift page couldn’t be reported. Please try again.')
+    expect(visible('gift-card')).toBe(true)
+  })
+
+  it('shows the owner a reported gift page marked, to put back', async () => {
+    const { fetchMock } = await open({ ...GIFT, reported: 'true' }, {
+      'DELETE /api/gifts/g1/report': [new TypeError('down'), reply(null, { status: 204 })],
+    })
+    expect(visible('btn-gift-report')).toBe(false)
+    expect(visible('gift-reported')).toBe(true)
+    expect(visible('btn-gift-restore')).toBe(true)
+    $('btn-gift-restore').click()
+    await flush()
+    expect(text('error-box')).toBe('⚠ The gift page couldn’t be put back. Please try again.')
+    $('btn-gift-restore').click()
+    await flush()
+    expect(calls(fetchMock, 'DELETE', '/api/gifts/g1/report')).toHaveLength(2)
+    expect(visible('btn-gift-restore')).toBe(false)
+    expect(visible('gift-reported')).toBe(false)
+    expect(visible('btn-gift-report')).toBe(true)
+    expect(visible('gift-card')).toBe(true)
+  })
+})
