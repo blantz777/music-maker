@@ -17,6 +17,7 @@ package com.lantz.musicmaker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -220,6 +221,34 @@ class ShowControllerTest {
     assertThat(request.title()).isEqualTo("Our song");
     assertThat(request.songId()).isEmpty();
     assertThat(Files.readAllBytes(request.audio())).containsExactly(7, 8);
+  }
+
+  @Test
+  void anAppleMusicLinkPlaysItsPreviewAndNamesTheSlideshow() throws Exception {
+    when(fetcher.bytes(any()))
+        .thenReturn(
+            ("{\"results\":[{\"previewUrl\":\"https://audio.example/p.m4a\","
+                    + "\"trackName\":\"Hey\",\"artistName\":\"Them\"}]}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    when(fetcher.fetch(any(), any()))
+        .thenAnswer(
+            call -> {
+              Files.write(call.<Path>getArgument(1), new byte[] {1});
+              return java.net.URI.create("https://audio.example/p.m4a");
+            });
+    final ResponseEntity<Map<String, String>> res =
+        controller.create("", "", null, "https://music.apple.com/us/album/hey/1?i=22222", "", null);
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    verify(fetcher).fetch(eq("https://audio.example/p.m4a"), any());
+    assertThat(submitted().title()).isEqualTo("Hey - Them");
+  }
+
+  @Test
+  void anAppleMusicAlbumLinkIsSaid() throws Exception {
+    final ResponseEntity<Map<String, String>> res =
+        controller.create("", "", null, "https://music.apple.com/us/album/hey/1234567", "", null);
+    assertThat(res.getStatusCode().value()).isEqualTo(400);
+    assertThat(res.getBody().get("error")).contains("one song");
   }
 
   @Test

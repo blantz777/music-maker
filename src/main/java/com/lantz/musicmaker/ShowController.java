@@ -116,7 +116,8 @@ public class ShowController {
    *     taken instead)
    * @param songId the Music Maker song it plays, or
    * @param audio an uploaded recording, or
-   * @param audioUrl a web link to a recording, which is downloaded
+   * @param audioUrl a web link to a recording, which is downloaded; or an Apple Music link to one
+   *     song, whose 30-second preview is
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
    *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
@@ -171,7 +172,14 @@ public class ShowController {
     } else if (!link.isEmpty()) {
       recording = store.upload();
       try {
-        name = fetcher.fetch(link, recording).getPath();
+        if (AppleMusic.is(link)) {
+          // A song on Apple Music can't be downloaded, only the preview Apple publishes for it.
+          final AppleMusic.Track track = AppleMusic.find(link, fetcher);
+          fetcher.fetch(track.previewUrl(), recording);
+          name = track.title() + ".m4a";
+        } else {
+          name = fetcher.fetch(link, recording).getPath();
+        }
       } catch (GuardedFetcher.Refused e) {
         Files.deleteIfExists(recording);
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
