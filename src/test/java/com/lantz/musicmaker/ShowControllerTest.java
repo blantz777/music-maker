@@ -244,6 +244,23 @@ class ShowControllerTest {
   }
 
   @Test
+  void aLinkToAWebPageIsSaidAndNothingIsKept() throws Exception {
+    final Path[] written = new Path[1];
+    when(fetcher.fetch(any(), any()))
+        .thenAnswer(
+            call -> {
+              written[0] = call.getArgument(1);
+              Files.writeString(written[0], "<html><body>Play it here</body></html>");
+              return java.net.URI.create("https://open.example.com/track/1");
+            });
+    final ResponseEntity<Map<String, String>> res =
+        controller.create("", "", null, "https://open.example.com/track/1", "", null);
+    assertThat(res.getStatusCode().value()).isEqualTo(400);
+    assertThat(res.getBody().get("error")).isEqualTo(ShowController.NOT_AUDIO);
+    assertThat(written[0]).doesNotExist();
+  }
+
+  @Test
   void anAppleMusicAlbumLinkIsSaid() throws Exception {
     final ResponseEntity<Map<String, String>> res =
         controller.create("", "", null, "https://music.apple.com/us/album/hey/1234567", "", null);

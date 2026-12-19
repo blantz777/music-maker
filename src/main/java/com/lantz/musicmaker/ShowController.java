@@ -109,6 +109,11 @@ public class ShowController {
     this.props = props;
   }
 
+  /** Said when a link brings back a web page, not a recording. */
+  static final String NOT_AUDIO =
+      "That link goes to a web page, not an audio file. Use a link straight to the file"
+          + " (ending in .mp3 or .m4a), or an Apple Music song link.";
+
   /**
    * Starts a slideshow.
    *
@@ -183,6 +188,11 @@ public class ShowController {
       } catch (GuardedFetcher.Refused e) {
         Files.deleteIfExists(recording);
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+      }
+      if (Media.text(recording)) {
+        // A page that plays the song (Spotify, YouTube, a share page) comes back as HTML.
+        Files.deleteIfExists(recording);
+        return ResponseEntity.badRequest().body(Map.of("error", NOT_AUDIO));
       }
     }
     final List<Path> kept = new ArrayList<>();
