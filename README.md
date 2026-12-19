@@ -40,8 +40,9 @@ or deletes one (`Makers`). There is no sign-in:
   The server answers 403 to anyone else.
 - A request from defiant itself (not through the reverse proxy, and not from another machine on
   the home network) is the owner's and may change anything, including what was made before there
-  were makers. To manage the lists, open the page in a browser on defiant, or through a tunnel to
-  it (`ssh -L 8085:localhost:8085 defiant`, then `http://localhost:8085/`). Every other machine at
+  were makers. To manage the lists, open `http://10.0.1.252:8085/` in a browser on defiant: since
+  2026-12-17 the app runs on `mini1`, and defiant counts as the owner through `cluster.web.trusted`
+  (cluster-build#69). Every other machine at
   home is an ordinary visitor (cluster-build#44).
 - A key lives in one browser: another device, a private window, or a browser whose data was
   cleared is another maker.
@@ -263,7 +264,7 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 ./gradlew check                  # Spotless, PMD, tests + 95% coverage (Java and the page)
 ./gradlew bootJar && ./run.sh    # http://localhost:8085
 cd frontend && npm run dev       # the page with hot reload on :5175, API proxied to :8085
-./deploy.sh                      # to ~/ai-env/music-maker (launchd: deploy/com.lantz.music-maker.plist)
+../cluster-build/ops/container-deploy.sh music-maker   # to mini1 (a container; deploy.sh is not used)
 ```
 
 Settings are `music-maker.*` in `application.properties`; hosts come from
