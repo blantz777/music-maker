@@ -260,8 +260,9 @@ public final class LyricsPicture {
     int start = 0;
     for (int x = (int) bounds.getMinX() - 1; x < to; x++) {
       final boolean inside = shape.contains(x, top) && shape.contains(x, foot);
+      // A stretch that isn't open starts here, so it has no length yet.
       if (!open) start = x;
-      if (!inside && open && x - start > 2 * inset) {
+      if (!inside && x - start > 2 * inset) {
         spans.add(new double[] {start + inset, x - inset});
       }
       open = inside;

@@ -73,6 +73,32 @@ class SongSoundTest {
     assertThat(SongSound.sung("Oh Dana", noName)).isEqualTo("Oh Dana");
   }
 
+  private static SongRequest named(
+      final String to, final String from, final String toSounds, final String fromSounds) {
+    return new SongRequest(
+        to, from, toSounds, fromSounds, "", "", "", "", "", "", "", "", "", "", "", "", "");
+  }
+
+  @Test
+  void aNameIsRespelledOnlyWhenBothItAndItsSoundAreGiven() {
+    assertThat(SongSound.sung("Ann and Bob", named("Ann", "Bob", "", "BAHB")))
+        .isEqualTo("Ann and BAHB");
+    assertThat(SongSound.sung("Oh, Bob!", named("", "Bob", "AHN", ""))).isEqualTo("Oh, Bob!");
+  }
+
+  @Test
+  void secondsCountEveryWordAndSectionAndNoBlankLine() {
+    // 3 sections, 41 words, 2 blank lines: 10 + 21 + 12.
+    final String lyrics =
+        "[Verse 1]\n"
+            + "la la la la la la la la la la\n".repeat(2)
+            + "\n[Chorus]\n"
+            + "la la la la la la la la la la\n"
+            + "  \n[Verse 2]\n"
+            + "la la la la la la la la la la la\n";
+    assertThat(SongSound.seconds(lyrics)).isEqualTo(43);
+  }
+
   @Test
   void secondsFollowTheWordsAndSections() {
     // 2 sections, 7 words: 10 + 4 + 8 = 22, raised to the minimum.

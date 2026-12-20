@@ -36,6 +36,11 @@ class SongStoreTest {
   }
 
   @Test
+  void keepsAsManySongsAsItIsToldTo() {
+    assertThat(new SongStore(tmp, 7).most()).isEqualTo(7);
+  }
+
+  @Test
   void aSavedSongIsFoundWithItsAudio() throws IOException {
     final SongStore store = new SongStore(Songs.props("u", "u", tmp.resolve("songs").toString()));
     final Song song = song(ID1, "Dana's Day", "2026-12-04T10:00:00Z");

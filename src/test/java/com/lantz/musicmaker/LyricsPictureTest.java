@@ -302,6 +302,8 @@ class LyricsPictureTest {
     // A private-use character: no font here has a glyph for it, as Baskerville on Linux has
     // none for the little heart.
     final Font face = new Font(Font.MONOSPACED, Font.BOLD | Font.ITALIC, 1).deriveFont(31.5f);
+    // Whether the character it can't set comes first or later.
+    assertThat(LyricsPicture.faceFor(face, "\uE000A").getFamily()).isEqualTo(Font.SERIF);
     final Font other = LyricsPicture.faceFor(face, "A\uE000");
     assertThat(other.getFamily()).isEqualTo(Font.SERIF);
     assertThat(other.getStyle()).isEqualTo(Font.BOLD | Font.ITALIC);

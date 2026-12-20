@@ -78,6 +78,32 @@ class GiftStoreTest {
   }
 
   @Test
+  void onlyAnIdNamesAGiftsFile() throws Exception {
+    // A gift kept beside the gifts' folder, where a made-up id would point.
+    final Gift stray = new Gift(ID, "song", "", "From", "", Instant.parse("2026-12-11T10:00:00Z"));
+    new GiftStore(dir).save(stray);
+    final GiftStore store = new GiftStore(dir.resolve("gifts"));
+    Files.createDirectories(dir.resolve("gifts"));
+    assertThat(dir.resolve("gifts").resolve("../" + ID + ".json")).exists();
+    assertThat(store.find("../" + ID)).isEmpty();
+    store.remove("../" + ID);
+    assertThat(dir.resolve(ID + ".json")).exists();
+  }
+
+  @Test
+  void aGiftThatNoLongerPlaysGoesHoweverNewItIs() throws Exception {
+    final GiftStore store = new GiftStore(dir);
+    final Instant t = Instant.parse("2026-12-11T10:00:00Z");
+    final String older = "00000000-0000-0000-0000-000000000001";
+    final String newer = "00000000-0000-0000-0000-000000000002";
+    store.save(new Gift(older, "song", "", "From", "", t));
+    store.save(new Gift(newer, "gone", "", "From", "", t.plusSeconds(60)));
+    store.prune(g -> !g.songId().equals("gone"), 5);
+    assertThat(store.find(older)).isPresent();
+    assertThat(store.find(newer)).isEmpty();
+  }
+
+  @Test
   void pruningBeforeAnyGiftIsKeptDoesNothing() {
     final GiftStore store = new GiftStore(dir.resolve("none-yet"));
     store.prune(g -> true, 3);

@@ -341,7 +341,10 @@ public class ShowJobs {
   public boolean film(final String id) {
     final Optional<Show> show = store.find(id);
     if (show.isEmpty()) return false;
-    if (video(id) == Video.NONE && filming.add(id)) executor.execute(() -> film(show.get()));
+    // Not there yet, and not being made: adding it says so, for two requests at once too.
+    if (store.file(id, "video.mp4").isEmpty() && filming.add(id)) {
+      executor.execute(() -> film(show.get()));
+    }
     return true;
   }
 

@@ -104,6 +104,10 @@ class ShelfTest {
     when(gifts.list())
         .thenReturn(List.of(gift("g2", "gifted", "", 30), gift("g1", "gifted", "", 40)));
     assertThat(shelf.spareSongs()).containsExactly("gifted", "day");
+    // Whichever order the gifts are read in.
+    when(gifts.list())
+        .thenReturn(List.of(gift("g2", "gifted", "", 1), gift("g1", "gifted", "", 40)));
+    assertThat(shelf.spareSongs()).containsExactly("day");
   }
 
   @Test

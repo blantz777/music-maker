@@ -101,6 +101,7 @@ class WriteGuardTest {
       final MockHttpServletResponse response = new MockHttpServletResponse();
       strict.doFilter(outside("POST", path, KEY), response, new MockFilterChain());
       assertThat(response.getStatus()).isEqualTo(403);
+      assertThat(response.getContentType()).isEqualTo("application/json;charset=UTF-8");
       assertThat(response.getContentAsString())
           .isEqualTo("{\"error\":\"" + FairShare.NO_PROOF + "\"}");
     }
@@ -108,6 +109,7 @@ class WriteGuardTest {
     for (final MockHttpServletRequest free :
         List.of(
             outside("POST", "/api/gifts", KEY),
+            outside("PUT", "/api/songs", KEY),
             outside("POST", "/api/shows/some-id/video", KEY),
             outside("DELETE", "/api/songs/x", KEY),
             new MockHttpServletRequest("POST", "/api/songs"))) {

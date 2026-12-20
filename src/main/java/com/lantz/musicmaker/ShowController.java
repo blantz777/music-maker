@@ -144,7 +144,8 @@ public class ShowController {
         photos == null ? List.of() : photos.stream().filter(p -> !p.isEmpty()).toList();
     final boolean upload = audio != null && !audio.isEmpty();
     final String described = clean(about, ABOUT_MAX);
-    final String link = upload ? "" : audioUrl.strip();
+    // An upload wins over a link: the link is only looked at where there is no upload.
+    final String link = audioUrl.strip();
     final String song = upload || !link.isEmpty() ? "" : songId.strip();
     final String problem = problem(!song.isEmpty() || upload || !link.isEmpty(), given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));

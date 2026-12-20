@@ -25,6 +25,7 @@ import static org.mockito.Mockito.when;
 
 import com.lantz.appcommons.GuardedFetcher;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class AppleMusicTest {
@@ -68,6 +69,27 @@ class AppleMusicTest {
         AppleMusic.find("https://music.apple.com/song/solo/555666", fetcher);
     assertThat(track.title()).isEqualTo("Solo");
     verify(fetcher).bytes(eq("https://itunes.apple.com/lookup?entity=song&id=555666&country=us"));
+  }
+
+  @Test
+  void onlyANumberAfterIEqualsNamesASong() {
+    for (final String link :
+        List.of(
+            "https://music.apple.com/us/album/x/1234567?i=abcde",
+            "https://music.apple.com/us/album/x/1234567?ab123456",
+            "mailto:someone")) {
+      assertThatThrownBy(() -> AppleMusic.find(link, fetcher))
+          .isInstanceOf(GuardedFetcher.Refused.class)
+          .hasMessageContaining("one song");
+    }
+  }
+
+  @Test
+  void anAddressWithoutAStorefrontIsLookedUpInTheUnitedStates() throws Exception {
+    when(fetcher.bytes(any()))
+        .thenReturn(json("{\"results\":[{\"previewUrl\":\"https://a/p\",\"trackName\":\"S\"}]}"));
+    AppleMusic.find("https://music.apple.com?i=300400", fetcher);
+    verify(fetcher).bytes(eq("https://itunes.apple.com/lookup?entity=song&id=300400&country=us"));
   }
 
   @Test

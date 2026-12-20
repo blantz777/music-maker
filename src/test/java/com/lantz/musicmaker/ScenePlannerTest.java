@@ -328,7 +328,8 @@ class ScenePlannerTest {
                     person("the man", "ninety"),
                     person("the woman", "ninety, white hair"),
                     person("the son", ""),
-                    person("", "tall, thin"))));
+                    person("", "tall, thin")),
+                time("last", person("the man", ""), person("the woman", "frail"))));
     assertThat(planner.cast("x", "y"))
         .containsExactly(
             new ScenePlanner.Time(
@@ -346,7 +347,9 @@ class ScenePlannerTest {
                 List.of(
                     "the man: ninety, brown hair, tall",
                     "the woman: ninety, white hair",
-                    "the son")));
+                    "the son")),
+            // Nothing said of someone this time is nothing, not what was kept of them.
+            new ScenePlanner.Time("last", List.of("the man", "the woman: frail, white hair")));
     when(provider.answer(any()))
         .thenReturn(cast(time("now", person("the man", ""), person("", "tall, thin"))));
     assertThat(planner.cast("x", "y")).isEmpty();

@@ -574,6 +574,7 @@ class ShowControllerTest {
     assertThat(refused.getBody()).containsExactly(Map.entry("error", FairShare.BUSY));
     org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).film(any());
     // One that isn't kept is still "no such slideshow", whatever waits.
+    when(jobs.video("nope")).thenReturn(ShowJobs.Video.NONE);
     assertThat(held.film("nope").getStatusCode().value()).isEqualTo(404);
     // One being made, or made already, is answered as before: asking again costs nothing.
     when(jobs.video(ID)).thenReturn(ShowJobs.Video.MAKING);

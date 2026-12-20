@@ -100,7 +100,7 @@ final class AppleMusic {
         }
       }
     }
-    final String[] parts = uri.getPath() == null ? new String[0] : uri.getPath().split("/", -1);
+    final String[] parts = parts(uri);
     final String last = parts.length == 0 ? "" : parts[parts.length - 1];
     if (List.of(parts).contains("song") && ID.matcher(last).matches()) return Optional.of(last);
     return Optional.empty();
@@ -108,8 +108,13 @@ final class AppleMusic {
 
   /** The country in the address ({@code /us/album/...}); the preview is the same in any. */
   private static String storefront(final URI uri) {
-    final String[] parts = uri.getPath() == null ? new String[0] : uri.getPath().split("/", -1);
+    final String[] parts = parts(uri);
     return parts.length > 1 && STOREFRONT.matcher(parts[1]).matches() ? parts[1] : "us";
+  }
+
+  /** The address's path, piece by piece; none for an address without one ({@code mailto:}). */
+  private static String[] parts(final URI uri) {
+    return uri.getPath() == null ? new String[0] : uri.getPath().split("/", -1);
   }
 
   private static @Nullable URI parse(final String link) {

@@ -176,6 +176,14 @@ class ReportControllerTest {
   }
 
   @Test
+  void whatIsStillKeptIsListedAsWhatItIsWhateverItsRecordSays() throws Exception {
+    safety.record(SONG, "an older name for it");
+    controller.report("songs", SONG, null);
+    when(makers.admin()).thenReturn(true);
+    assertThat(controller.reports().getBody().get(0)).containsEntry("kind", "song");
+  }
+
+  @Test
   void aReportOfSomethingDeletedSinceIsStillListedByWhatItsRecordSays() throws Exception {
     safety.record(SHOW, "slideshow");
     controller.report("shows", SHOW, null);
