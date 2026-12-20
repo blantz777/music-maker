@@ -441,6 +441,31 @@ class ShowJobsTest {
   }
 
   @Test
+  void aSlideshowLetThroughAfterTheStopPlansNothing() throws Exception {
+    song();
+    // Runs the job where it is submitted, and says it was stopped by the time its turn comes.
+    final ExecutorService stopped = mock(ExecutorService.class);
+    doAnswer(
+            call -> {
+              call.<Runnable>getArgument(0).run();
+              return null;
+            })
+        .when(stopped)
+        .execute(any());
+    when(stopped.isShutdown()).thenReturn(true);
+    try {
+      final ShowJobs halted = jobs(stopped);
+      final String id = halted.submit(new ShowJobs.Request("First", SONG, null, "", List.of()));
+      assertThat(halted.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.ERROR);
+      assertThat(halted.get(id).orElseThrow().error()).isEqualTo(ShowJobs.NO_ART);
+      assertThat(halted.ahead(id)).isEqualTo(new ShowJobs.Ahead(0, 0));
+      verify(planner, never()).plan(anyString(), anyString(), anyString(), anyInt());
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
   void aDeletedSlideshowsJobIsForgotten() throws Exception {
     final String id =
         jobs.submit(

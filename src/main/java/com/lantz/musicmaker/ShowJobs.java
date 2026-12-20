@@ -452,6 +452,9 @@ public class ShowJobs {
     // and planning between another's pictures would swap the art model out for the chat model.
     jobs.put(id, new Job(id, Stage.WAITING, title, 0, 0, null, null));
     line.enter(id, pictures(seconds, props.maxSlides()));
+    // Stopped while it waited: the one ahead leaving can let it through before its own interrupt
+    // arrives, and it would ask the model for a plan nobody will paint.
+    if (executor.isShutdown()) throw new InterruptedException("stopped while waiting");
     // A song is planned from its lyrics and a recording from its own words, with what the user
     // asked for as wishes; a recording without words is planned from what the user asked for
     // alone, or from its title.
