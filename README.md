@@ -23,7 +23,7 @@ browser ── GET /api/songs/<id> every 3 s ──► stage LYRICS → MUSIC �
 
 The music step goes through the router, as text to speech does: ACE-Step runs on the 64 GB Studio
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
-and loads it again afterwards (Ai-router's CLAUDE.md, "Song generation").
+and loads it again afterwards (`Ai-router/documentation/reference/media.md`, "Song generation").
 
 ## Who may change what
 
