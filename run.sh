@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Brian Lantz
 
 # Starts the Music Maker in the foreground (launchd supervises it:
-# deploy/com.lantz.music-maker.plist). Runs the jar next to this script (deployed: ~/ai-env/music-maker)
+# deploy/net.blantz.music-maker.plist). Runs the jar next to this script (deployed: ~/ai-env/music-maker)
 # or build/libs (dev).
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

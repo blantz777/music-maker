@@ -8,16 +8,16 @@
 
   Install (once):
     mkdir -p ~/ai-env/music-maker && ~/git/ai/music-maker/deploy.sh    (or copy the jar + run.sh there by hand)
-    sudo cp ~/git/ai/music-maker/deploy/com.lantz.music-maker.plist /Library/LaunchDaemons/
-    sudo chown root:wheel /Library/LaunchDaemons/com.lantz.music-maker.plist
-    sudo chmod 644 /Library/LaunchDaemons/com.lantz.music-maker.plist
-    sudo launchctl bootstrap system /Library/LaunchDaemons/com.lantz.music-maker.plist
-  Restart: ~/git/ai/music-maker/restart.sh   Stop / uninstall: sudo launchctl bootout system/com.lantz.music-maker
+    sudo cp ~/git/ai/music-maker/deploy/net.blantz.music-maker.plist /Library/LaunchDaemons/
+    sudo chown root:wheel /Library/LaunchDaemons/net.blantz.music-maker.plist
+    sudo chmod 644 /Library/LaunchDaemons/net.blantz.music-maker.plist
+    sudo launchctl bootstrap system /Library/LaunchDaemons/net.blantz.music-maker.plist
+  Restart: ~/git/ai/music-maker/restart.sh   Stop / uninstall: sudo launchctl bootout system/net.blantz.music-maker
 -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.lantz.music-maker</string>
+  <string>net.blantz.music-maker</string>
 
   <key>UserName</key>
   <string>brian</string>
