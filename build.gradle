@@ -5,7 +5,7 @@ plugins {
     id 'lantz.frontend-conventions'  // frontend/ built with a pinned, downloaded Node (../build-logic)
 }
 
-group   = 'com.lantz'
+group   = 'net.blantz'
 version = '1.0.0'
 
 repositories {
@@ -30,13 +30,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-jackson2'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'io.micrometer:micrometer-core'    // Safety's counters
-    implementation 'com.lantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics: the router's Anthropic Messages API
+    implementation 'net.blantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics: the router's Anthropic Messages API
     // What the small apps share: Makers, GuardedFetcher, ArtPainter (and test helpers).
-    implementation 'com.lantz:app-commons:1.0.0-SNAPSHOT'
+    implementation 'net.blantz:app-commons:1.0.0-SNAPSHOT'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'    // @AutoConfigureRestTestClient
     testImplementation 'org.wiremock:wiremock-standalone:3.0.1'
-    testImplementation testFixtures('com.lantz:app-commons:1.0.0-SNAPSHOT')    // TestNet, DirectExecutorService
+    testImplementation testFixtures('net.blantz:app-commons:1.0.0-SNAPSHOT')    // TestNet, DirectExecutorService
 }
 
 appConventions {
