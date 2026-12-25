@@ -10,8 +10,8 @@ The page opens on a landing page: "Create a song" starts the questions, "Create 
 starts the slideshow's, and below them everyone's songs and slideshows are listed, with who made
 each.
 
-**Try it: [www.blantz.net/music](https://www.blantz.net/music/)** (how it is served there is under
-"Under a path of another site").
+**Try it: [www.blantz.net/demo/music](https://www.blantz.net/demo/music/)** (how it is served there
+is under "Under a path of another site" and "Open for demonstrations").
 
 ```
 browser ── POST /api/songs {answers} ──► music-maker :8085
@@ -172,7 +172,7 @@ A finished song has "Send as a gift": a page of its own for the person it is for
 your gift" then plays the song (cover, player, lyrics), or one of the song's own slideshows when
 one was chosen; either way the song's lyrics are there as a picture, in a heart, with the record a
 click away. The form offers the song's slideshows, or to make one first; a song's slideshow
-has the same button. With `music-maker.public-url` set (`https://www.blantz.net/music`), the link
+has the same button. With `music-maker.public-url` set (`https://www.blantz.net/demo/music`), the link
 starts there and opens for anyone, wherever the gift was made; without it the link is the address
 of the page it was made on. A gift only points at its song and slideshow (`GiftStore`,
 `<songs-dir>/gifts/<id>.json`), so it plays for as long as those are kept
@@ -191,6 +191,9 @@ From outside the home network Music Maker is there to try out, not to keep thing
   passes that on to the same app with the header `X-Demo`, and removes the header from everything
   else it receives (`cluster-build/ops/apache/demo.conf`). A `POST` from outside without it is
   answered 403. Renaming and deleting one's own are not `POST`s and work at either address.
+  The demo address is the one given out: the home page and the READMEs link to it, and gift and
+  slideshow links start with it (`music-maker.public-url`). Links made earlier, at `/music/`,
+  still open.
 - **A day's share.** All outside visitors together start `music-maker.demo.per-day` (20) songs
   and slideshows a day; after that the page says to come back tomorrow. The count is kept in
   `demo-day` beside the makers' folder, so a restart doesn't hand out the day again. 0 closes
