@@ -126,9 +126,12 @@ public class ShowController {
    * @param about what painted pictures should bring out (a song or uploaded audio, no photos;
    *     optional: the recording's own words are heard and followed either way)
    * @param photos the user's photos; none has the pictures painted
+   * @param showId a kept slideshow of the visitor's own to make again: its recording is played (or
+   *     its song, while that is kept), so none needs sending; an upload or a link wins over it
    * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when something is missing, or a
-   *     visitor's words can't be used; 429 {@code {"error"}} when the visitor has had their share,
-   *     too many slideshows are in the making, or as many as are kept are kept
+   *     visitor's words can't be used; 403 for someone else's slideshow to make again and 404 if
+   *     there is none, or it is reported; 429 {@code {"error"}} when the visitor has had their
+   *     share, too many slideshows are in the making, or as many as are kept are kept
    * @throws IOException if an upload can't be kept
    */
   @PostMapping
@@ -138,7 +141,8 @@ public class ShowController {
       @RequestParam(required = false) final @Nullable MultipartFile audio,
       @RequestParam(defaultValue = "") final String audioUrl,
       @RequestParam(defaultValue = "") final String about,
-      @RequestParam(required = false) final @Nullable List<MultipartFile> photos)
+      @RequestParam(required = false) final @Nullable List<MultipartFile> photos,
+      @RequestParam(defaultValue = "") final String showId)
       throws IOException {
     final List<MultipartFile> given =
         photos == null ? List.of() : photos.stream().filter(p -> !p.isEmpty()).toList();
@@ -146,8 +150,17 @@ public class ShowController {
     final String described = clean(about, ABOUT_MAX);
     // An upload wins over a link: the link is only looked at where there is no upload.
     final String link = audioUrl.strip();
-    final String song = upload || !link.isEmpty() ? "" : songId.strip();
-    final String problem = problem(!song.isEmpty() || upload || !link.isEmpty(), given.size());
+    // A slideshow made again plays what the first one plays; only its maker makes it again.
+    final String again = upload || !link.isEmpty() ? "" : showId.strip();
+    final Optional<Show> first = store.find(again).filter(this::shown);
+    if (!again.isEmpty() && first.isEmpty()) return ResponseEntity.notFound().build();
+    if (first.isPresent() && !makers.may(again)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+    final String song =
+        upload || !link.isEmpty() ? "" : first.map(Show::songId).orElse(songId.strip());
+    final String problem =
+        problem(!song.isEmpty() || upload || !link.isEmpty() || first.isPresent(), given.size());
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
     // What a visitor from outside typed is read before anything is made of it (cluster-build#51),
     // and before the day's share is asked for, so that refused words use none of it. The title can
@@ -199,10 +212,22 @@ public class ShowController {
     final List<Path> kept = new ArrayList<>();
     for (final MultipartFile photo : given) kept.add(keep(photo));
     // Where the recording came from is kept with the slideshow: the link, or the file's name.
-    final String source =
+    String source =
         clean(upload ? java.util.Objects.requireNonNullElse(name, "") : link, ABOUT_MAX);
+    String called = titled(title, name);
+    if (first.isPresent()) {
+      // The first one's own recording, in case its song is no longer kept; its title unless
+      // another was asked for, and where its recording came from.
+      recording = store.upload();
+      Files.copy(
+          store.folder(again).resolve("audio.mp3"),
+          recording,
+          java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      if (called.isEmpty()) called = first.get().title();
+      source = store.answers(again).map(ShowAnswers::source).orElse("");
+    }
     final ShowJobs.Request request =
-        new ShowJobs.Request(titled(title, name), song, recording, described, kept, source);
+        new ShowJobs.Request(called, song, recording, described, kept, source);
     for (final String old : past) shelf.dropShow(old);
     for (final String old : giving) shelf.dropShow(old);
     // A visitor's photos and painted pictures are looked at in the job, before they are kept.
@@ -211,6 +236,37 @@ public class ShowController {
     // Who asked for it, kept for the owner alone and longer than the slideshow itself.
     safety.record(id, "slideshow");
     return ResponseEntity.accepted().body(Map.of("id", id));
+  }
+
+  /** As the request above, for a slideshow that is not another one made again. */
+  ResponseEntity<Map<String, String>> create(
+      final String title,
+      final String songId,
+      final @Nullable MultipartFile audio,
+      final String audioUrl,
+      final String about,
+      final @Nullable List<MultipartFile> photos)
+      throws IOException {
+    return create(title, songId, audio, audioUrl, about, photos, "");
+  }
+
+  /**
+   * What a kept slideshow was made from, for its maker alone, who makes it again with it: the
+   * description may say how people look. One made before answers were kept has none.
+   *
+   * @param id the slideshow's id
+   * @return the description, and whether its pictures were painted; 403 for someone else's
+   *     slideshow; 404 if there is none, or it is reported
+   */
+  @GetMapping("/{id}/answers")
+  public ResponseEntity<Map<String, Object>> answers(@PathVariable final String id) {
+    final Optional<Show> show = store.find(id).filter(this::shown);
+    if (show.isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    final Map<String, Object> view = new LinkedHashMap<>();
+    view.put("about", store.answers(id).map(ShowAnswers::about).orElse(""));
+    view.put("painted", show.get().painted());
+    return ResponseEntity.ok(view);
   }
 
   /** As {@link #create(String, String, MultipartFile, String, String, List)}, without a link. */

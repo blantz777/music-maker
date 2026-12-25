@@ -287,6 +287,99 @@ describe('a slideshow of painted pictures', () => {
   })
 })
 
+describe('making a kept slideshow again', () => {
+  const ASKED = 'GET /api/shows/show-1/answers'
+  const PAINTED = { about: 'She has short blond hair', painted: true }
+
+  it('is offered to the slideshow’s maker alone', async () => {
+    await openKept({ [ASKED]: reply(PAINTED) })
+    expect(visible('btn-show-again')).toBe(true)
+    // Someone else's: what it was made with is refused, and there is no button.
+    await openKept({ [ASKED]: reply(null, { status: 403 }) })
+    expect(visible('btn-show-again')).toBe(false)
+    // Nor when it can't be had at all.
+    await openKept({ [ASKED]: new Error('offline') })
+    expect(visible('btn-show-again')).toBe(false)
+  })
+
+  it('asks as the maker, and waits for the answer before it offers', async () => {
+    let answer
+    const { fetchMock } = await openKept({ [ASKED]: () => new Promise(r => { answer = r }) })
+    expect(visible('btn-show-again')).toBe(false)
+    expect(calls(fetchMock, 'GET', '/api/shows/show-1/answers')[0][1].headers['X-Maker-Key']).toBeTruthy()
+    answer(reply(PAINTED))
+    await flush()
+    expect(visible('btn-show-again')).toBe(true)
+  })
+
+  it('drops an answer that arrives after the slideshow was left', async () => {
+    let answer
+    await openKept({ [ASKED]: () => new Promise(r => { answer = r }) })
+    $('btn-show-home').click()
+    answer(reply(PAINTED))
+    await flush()
+    expect(visible('btn-show-again')).toBe(false)
+  })
+
+  it('opens the questions filled in, keeps the recording, and paints it again', async () => {
+    const { fetchMock } = await openKept({
+      [ASKED]: reply(PAINTED),
+      'POST /api/shows': reply({ id: 'show-2' }),
+      'GET /api/shows/show-2': reply({ ...SHOW, id: 'show-2', title: 'Road trip, again' }),
+      'GET /api/shows/show-2/answers': reply(PAINTED),
+    })
+    $('btn-show-again').click()
+    expect(visible('panel-showform')).toBe(true)
+    expect($('show-title').value).toBe('Road trip')
+    expect(text('show-source')).toBe('With the recording of “Road trip”. The one you have is kept.')
+    // The recording isn't asked for again: two questions, not three.
+    expect(text('show-step-count')).toBe('Question 1 of 2')
+    type('show-title', 'Road trip, again')
+    press()
+    expect(visible('show-page-song')).toBe(false)
+    expect($('show-mode-paint').classList.contains('selected')).toBe(true)
+    expect($('show-about').value).toBe('She has short blond hair')
+    // An uploaded recording has no lyrics to paint from.
+    expect(text('show-note')).toContain('from the words heard in the recording')
+    expect($('btn-show-make').disabled).toBe(false)
+    type('show-about', 'She has long red hair')
+    go()
+    await flush()
+    const form = posted(fetchMock)
+    expect(form.get('showId')).toBe('show-1')
+    expect(form.get('title')).toBe('Road trip, again')
+    expect(form.get('about')).toBe('She has long red hair')
+    expect(form.has('songId')).toBe(false)
+    expect(form.has('audio')).toBe(false)
+    expect(form.has('audioUrl')).toBe(false)
+    expect(text('show-title-text')).toBe('Road trip, again')
+  })
+
+  it('opens on photos for a slideshow of photos, and says “lyrics” for a song’s', async () => {
+    const { fetchMock } = await openKept({
+      'GET /api/shows/show-1': reply({ ...SHOW, songId: 'song-1' }),
+      [ASKED]: reply({ about: '', painted: false }),
+      'POST /api/shows': reply({ id: 'show-2' }),
+      'GET /api/shows/show-2': reply({ ...SHOW, id: 'show-2' }),
+    })
+    $('btn-show-again').click()
+    press()
+    expect($('show-mode-photos').classList.contains('selected')).toBe(true)
+    expect($('btn-show-make').disabled).toBe(true)
+    $('show-mode-paint').click()
+    expect($('show-about').value).toBe('')
+    expect(text('show-note')).toContain('from the lyrics, and from what you ask for')
+    $('show-mode-photos').click()
+    choose('show-photos', 'a.jpg', 'b.jpg')
+    go()
+    await flush()
+    const form = posted(fetchMock)
+    expect(form.get('showId')).toBe('show-1')
+    expect(form.getAll('photos')).toHaveLength(2)
+    expect(form.has('about')).toBe(false)
+  })
+})
+
 describe('a slideshow for a song from a link', () => {
   it('sends the link in place of a file, and goes back to a file', async () => {
     const { fetchMock } = await boot({

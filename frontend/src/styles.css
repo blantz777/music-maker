@@ -26,7 +26,7 @@ body {
 /* A visitor from outside at the plain address only plays: making is on the demo page. */
 .view-only .makes, .view-only .maker-name, .view-only #btn-song-show, .view-only #btn-song-gift,
 .view-only #btn-retake, .view-only #btn-resing, .view-only #btn-change, .view-only #btn-new, .view-only #btn-show-video,
-.view-only #btn-show-gift { display: none !important; }
+.view-only #btn-show-gift, .view-only #btn-show-again { display: none !important; }
 
 /* ── Header ── */
 .header {

@@ -136,7 +136,11 @@ time and for now, each picture belongs to one of the two, and its people look th
 keeps `scenes.txt`, what every picture was painted from, and `answers.json` (`ShowAnswers`): what
 its maker asked for (title, song or where the recording came from, description, how many photos),
 the words heard in an uploaded recording, and the scenes, kept for as long as the slideshow is, as
-a song's answers are. Nothing serves either file. A recording
+a song's answers are. Nothing serves either file. Its maker has "Make this slideshow again"
+under it: the questions open with the title, the kind of pictures and the description filled in
+(`GET /api/shows/{id}/answers`, the maker's alone), the recording is not asked for again
+(`POST /api/shows` with `showId`: the first one's song while that is kept, else a copy of its own
+`audio.mp3`), and the result is a new slideshow beside the first. A recording
 with fewer than eight words is painted from the description alone, or from its title. Painted slideshows are painted one at a
 time, in the order they were asked for (`WaitingLine`): the art server paints one picture at a
 time, so two at once would take turns picture by picture and both finish late. One that waits

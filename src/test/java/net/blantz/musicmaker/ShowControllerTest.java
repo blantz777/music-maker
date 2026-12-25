@@ -822,4 +822,123 @@ class ShowControllerTest {
     assertThat(safety.hidden(ID)).isFalse();
     assertThat(safety.reports()).isEmpty();
   }
+
+  // -- Making a kept slideshow again
+  // ---------------------------------------------------------------
+
+  private static final String SONG_ID = "99999999-2222-3333-4444-555555555555";
+
+  @Test
+  void aSlideshowMadeAgainPlaysTheFirstOnesRecordingAndKeepsItsTitleAndSource() throws Exception {
+    keep();
+    store.keep(ID, new ShowAnswers("T", "", "memo.m4a", "blond hair", 0, "heard", List.of("a")));
+    final ResponseEntity<Map<String, String>> res =
+        controller.create("", "", null, "", " red hair ", null, " " + ID + " ");
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    final ShowJobs.Request request = submitted();
+    // The title of the first, since none was asked for (it is no file name to cut an ending off).
+    assertThat(request.title()).isEqualTo("Dana's \"Day\": 1/2");
+    assertThat(request.songId()).isEmpty();
+    assertThat(request.about()).isEqualTo("red hair");
+    assertThat(request.source()).isEqualTo("memo.m4a");
+    assertThat(request.photos()).isEmpty();
+    // A copy of its recording, among the uploads: the job discards what it is given.
+    assertThat(request.audio().getParent()).isEqualTo(dir.resolve("tmp"));
+    assertThat(Files.readAllBytes(request.audio())).containsExactly(1);
+    assertThat(store.file(ID, "audio.mp3")).isPresent();
+    verify(makers).claim("id-1");
+  }
+
+  @Test
+  void aSlideshowMadeAgainTakesANewTitleAndPhotosAndItsSongWhileThatIsKept() throws Exception {
+    final Path folder = store.create(ID);
+    Files.write(folder.resolve("audio.mp3"), new byte[] {5});
+    store.save(new Show(ID, "First", SONG_ID, 28.0, 3, true, NOW));
+    controller.create(" Second ", "", null, "", "", List.of(file("a.jpg", 3)), ID);
+    final ShowJobs.Request request = submitted();
+    assertThat(request.title()).isEqualTo("Second");
+    // The song it plays, for its lyrics and cover; the recording too, in case the song is gone.
+    assertThat(request.songId()).isEqualTo(SONG_ID);
+    assertThat(Files.readAllBytes(request.audio())).containsExactly(5);
+    assertThat(request.photos()).hasSize(1);
+    // One made before answers were kept says nothing of where its recording came from.
+    assertThat(request.source()).isEmpty();
+  }
+
+  @Test
+  void aSongAskedForBesideASlideshowToMakeAgainIsNotTheOnePlayed() throws Exception {
+    keep();
+    controller.create("", SONG_ID, null, "", "", null, ID);
+    assertThat(submitted().songId()).isEmpty();
+  }
+
+  @Test
+  void onlyOnesOwnKeptSlideshowIsMadeAgain() throws Exception {
+    keep();
+    // None such, or not an id at all.
+    assertThat(controller.create("", "", null, "", "", null, SONG_ID).getStatusCode().value())
+        .isEqualTo(404);
+    assertThat(controller.create("", "", null, "", "", null, "nope").getStatusCode().value())
+        .isEqualTo(404);
+    // Someone else's.
+    when(makers.may(ID)).thenReturn(false);
+    assertThat(controller.create("", "", null, "", "", null, ID).getStatusCode().value())
+        .isEqualTo(403);
+    // A reported one is gone for everyone but the owner.
+    when(makers.may(ID)).thenReturn(true);
+    safety.report(ID, "");
+    assertThat(controller.create("", "", null, "", "", null, ID).getStatusCode().value())
+        .isEqualTo(404);
+    verify(jobs, never()).submit(any());
+    assertThat(dir.resolve("tmp")).doesNotExist();
+  }
+
+  @Test
+  void anUploadOrALinkWinsOverASlideshowToMakeAgain() throws Exception {
+    keep();
+    // Even someone else's, or none: it isn't looked at, and nobody is asked whose "none" is.
+    when(makers.may(ID)).thenReturn(false);
+    when(makers.may("")).thenReturn(false);
+    controller.create("T", "", file("memo.m4a", 7), "", "", null, ID);
+    final ShowJobs.Request request = submitted();
+    assertThat(Files.readAllBytes(request.audio())).containsExactly(7);
+    assertThat(request.source()).isEqualTo("memo.m4a");
+    when(fetcher.fetch(any(), any()))
+        .thenAnswer(
+            call -> {
+              Files.write(call.<Path>getArgument(1), new byte[] {8});
+              return java.net.URI.create("https://example.com/s.mp3");
+            });
+    assertThat(
+            controller
+                .create("T", "", null, "https://example.com/s.mp3", "", null, "nope")
+                .getStatusCode()
+                .value())
+        .isEqualTo(202);
+  }
+
+  @Test
+  void whatASlideshowWasMadeWithIsForItsMakerAlone() throws Exception {
+    keep();
+    // One made before answers were kept: no description, and its pictures were photos.
+    assertThat(controller.answers(ID).getBody())
+        .containsExactly(Map.entry("about", ""), Map.entry("painted", false));
+    store.keep(ID, new ShowAnswers("T", "", "memo.m4a", "blond hair", 0, "heard", List.of("a")));
+    final ResponseEntity<Map<String, Object>> own = controller.answers(ID);
+    assertThat(own.getStatusCode().value()).isEqualTo(200);
+    // What was asked of the pictures, and nothing of what was heard or planned.
+    assertThat(own.getBody())
+        .containsExactly(Map.entry("about", "blond hair"), Map.entry("painted", false));
+    final Path folder = store.create(SONG_ID);
+    Files.write(folder.resolve("audio.mp3"), new byte[] {1});
+    store.save(new Show(SONG_ID, "Painted", "", 28.0, 3, true, NOW));
+    assertThat(controller.answers(SONG_ID).getBody()).containsEntry("painted", true);
+    when(makers.may(ID)).thenReturn(false);
+    assertThat(controller.answers(ID).getStatusCode().value()).isEqualTo(403);
+    assertThat(controller.answers(ID).getBody()).isNull();
+    assertThat(controller.answers("nope").getStatusCode().value()).isEqualTo(404);
+    when(makers.may(ID)).thenReturn(true);
+    safety.report(ID, "");
+    assertThat(controller.answers(ID).getStatusCode().value()).isEqualTo(404);
+  }
 }

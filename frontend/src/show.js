@@ -21,6 +21,8 @@ const PAN = 100 * ZOOM / (2 * (1 + ZOOM))
 const NOTE = 'It’s fine to leave this page; come back and the slideshow will be here.'
 
 let hooks = { home: () => {} }
+// What the form's slideshow plays: null for a recording to upload, a Music Maker song {id, title},
+// or a kept slideshow to make again {again: its id, title, lyrics: whether it plays such a song}.
 let source = null
 let mode = 'photos'
 // Where an uploaded slideshow's recording comes from: a 'file', or a 'link' the server downloads.
@@ -30,6 +32,8 @@ let at = 0
 let run = 0
 let current = null
 let animation = null
+// What the slideshow on the page was made with ({about, painted}), once its maker was told.
+let made = null
 
 function remember(value) {
   try {
@@ -110,9 +114,9 @@ const FROM = 'from the words heard in the recording, and from what you ask for'
 const PAGES = {
   title: {
     question: 'What is the slideshow called?',
-    hint: () => source
-      ? `For the song “${source.title}”.`
-      : 'Leave it empty to name it after the recording.',
+    hint: () => !source
+      ? 'Leave it empty to name it after the recording.'
+      : source.again ? `With the recording of “${source.title}”. The one you have is kept.` : `For the song “${source.title}”.`,
     ready: () => true,
   },
   song: {
@@ -150,7 +154,7 @@ function renderForm() {
   el('show-about-field').classList.toggle('hidden', mode !== 'paint')
   el('show-note').textContent = mode === 'photos'
     ? 'The photos fill the whole recording, each fading into the next.'
-    : `Pictures are painted ${source ? 'from the lyrics, and from what you ask for' : FROM}, one for ` +
+    : `Pictures are painted ${source && source.lyrics !== false ? 'from the lyrics, and from what you ask for' : FROM}, one for ` +
       'about every 20 seconds: up to twelve, a little under a minute each.'
   el('btn-show-make').textContent = last ? 'Make the slideshow' : 'Next'
   el('btn-show-make').disabled = !page.ready()
@@ -184,6 +188,36 @@ export function openShowForm(song) {
   el('show-title').focus()
 }
 
+/**
+ * Opens the form to make the slideshow on the page again: its recording stays, and the title, the
+ * kind of pictures and what was asked of them are filled in from what it was made with.
+ */
+function openAgain() {
+  const { id, title, songId } = current
+  const { about, painted } = made
+  openShowForm({ again: id, title, lyrics: Boolean(songId) })
+  mode = painted ? 'paint' : 'photos'
+  el('show-about').value = about
+  renderForm()
+}
+
+/**
+ * Asks what the slideshow on the page was made with. Its maker is told, and gets the button that
+ * makes it again; anyone else is refused, and has no such button.
+ */
+async function own(job) {
+  made = null
+  el('btn-show-again').classList.add('hidden')
+  try {
+    const res = await fetch(api(`api/shows/${job.id}/answers`), { headers: maker() })
+    if (!res.ok) return
+    const answers = await res.json()
+    if (current !== job) return
+    made = answers
+    el('btn-show-again').classList.remove('hidden')
+  } catch { /* without them the slideshow still plays */ }
+}
+
 /** Back to the form with what went wrong, on the song's page when `song` says it is about that. */
 function formError(message, song = false) {
   rest()
@@ -205,7 +239,8 @@ async function make(e) {
   }
   const form = new FormData()
   form.append('title', el('show-title').value)
-  if (source) form.append('songId', source.id)
+  if (source && source.again) form.append('showId', source.again)
+  else if (source) form.append('songId', source.id)
   else if (from === 'link') form.append('audioUrl', el('show-link').value.trim())
   else form.append('audio', el('show-audio').files[0])
   if (mode === 'photos') for (const photo of el('show-photos').files) form.append('photos', photo)
@@ -294,6 +329,7 @@ function openShow(job) {
   video(job.video)
   if (job.video === 'MAKING') watchVideo(job.id)
   loadShows()
+  own(job)
 }
 
 /** The video row for a state: READY has the link, MAKING the note, NONE the button. */
@@ -409,6 +445,8 @@ export async function startShows(given) {
   mode = 'photos'
   current = null
   animation = null
+  made = null
+  el('btn-show-again').addEventListener('click', openAgain)
   el('btn-any-audio').addEventListener('click', () => openShowForm(null))
   el('btn-show-back').addEventListener('click', backward)
   el('btn-show-home').addEventListener('click', home)
