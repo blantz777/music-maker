@@ -188,10 +188,41 @@
     <div class="action-row">
       <button class="btn" id="btn-song-show">Make a slideshow</button>
       <button class="btn-outline" id="btn-song-gift">🎁 Send as a gift</button>
-      <button class="btn-outline" id="btn-retake">Another take</button>
-      <button class="btn-outline" id="btn-change">Change my answers</button>
+      <button class="btn-outline hidden" id="btn-retake">Another take</button>
+      <button class="btn-outline hidden" id="btn-resing">Same lyrics, new music</button>
+      <button class="btn-outline hidden" id="btn-change">Change my answers</button>
       <button class="btn-outline" id="btn-new">Start a new song</button>
     </div>
+  </div>
+
+  <!-- ── The same lyrics, sung again ── -->
+  <div id="panel-resing" class="hidden">
+    <form id="resing-form" autocomplete="off">
+      <h1 class="question">Sing it again</h1>
+      <div class="hint">
+        The lyrics stay; only the music is made again. Change a word or a line that is slightly
+        off, pick another style or voice, or leave it all as it is for another performance. The
+        song you have is kept, and this becomes a new one beside it.
+      </div>
+      <label class="field-label" for="resing-title">Title</label>
+      <input type="text" id="resing-title" maxlength="80" />
+      <label class="field-label" for="resing-lyrics">Lyrics</label>
+      <textarea id="resing-lyrics" class="lyrics-edit" maxlength="6000"></textarea>
+      <div class="hint">
+        Keep the section names in square brackets, such as [Verse 1] and [Chorus], each on a line
+        of its own: they tell the singer where a verse ends and the chorus begins.
+      </div>
+      <label class="field-label" for="resing-style">Style</label>
+      <select id="resing-style"></select>
+      <label class="field-label" for="resing-voice">Voice</label>
+      <select id="resing-voice"></select>
+      <label class="field-label" for="resing-tempo">Tempo</label>
+      <select id="resing-tempo"></select>
+      <div class="btn-row">
+        <button type="button" class="btn-outline" id="btn-resing-back">Back</button>
+        <button type="submit" class="btn" id="btn-resing-go">🎤 Sing it</button>
+      </div>
+    </form>
   </div>
 
   <!-- ── A new slideshow ── -->

@@ -178,4 +178,48 @@ class ShowStoreTest {
     assertThat(stuck).exists();
     assertThat(loose).doesNotExist();
   }
+
+  @Test
+  void whatASlideshowWasMadeFromIsKeptInItsFolderAndGoesWithIt() throws Exception {
+    final ShowStore store = new ShowStore(dir, 3);
+    keep(store, 1);
+    // One made before answers were kept has none.
+    assertThat(store.answers(id(1))).isEmpty();
+    final ShowAnswers answers =
+        new ShowAnswers(
+            "Road trip",
+            "",
+            "memo.m4a",
+            "a desert road",
+            0,
+            "we drove west",
+            java.util.List.of("a", "b"));
+    store.keep(id(1), answers);
+    assertThat(dir.resolve(id(1)).resolve("answers.json")).isRegularFile();
+    assertThat(store.answers(id(1))).contains(answers);
+    // Nothing else of the slideshow changes, and nothing serves the answers as one of its files.
+    assertThat(store.find(id(1))).contains(show(1));
+    // Only its own ids become paths.
+    Files.createDirectories(dir.resolve("other"));
+    Files.copy(
+        dir.resolve(id(1)).resolve("answers.json"), dir.resolve("other").resolve("answers.json"));
+    assertThat(store.answers("other")).isEmpty();
+    assertThat(store.answers("../" + dir.getFileName())).isEmpty();
+    // What can't be read is as good as not there.
+    Files.write(
+        dir.resolve(id(1)).resolve("answers.json"),
+        "{not json".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    assertThat(store.answers(id(1))).isEmpty();
+    store.remove(id(1));
+    assertThat(dir.resolve(id(1))).doesNotExist();
+    assertThat(store.answers(id(1))).isEmpty();
+  }
+
+  @Test
+  void keptAnswersDoNotChangeWithTheListTheyWereMadeFrom() {
+    final java.util.List<String> scenes = new java.util.ArrayList<>(java.util.List.of("a"));
+    final ShowAnswers answers = new ShowAnswers("T", "", "", "", 0, "", scenes);
+    scenes.add("b");
+    assertThat(answers.scenes()).containsExactly("a");
+  }
 }

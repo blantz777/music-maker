@@ -49,6 +49,9 @@ public class ShowStore {
 
   private static final String JSON = "show.json";
 
+  /** What the slideshow was made from, beside it. */
+  private static final String ANSWERS = "answers.json";
+
   private final Path dir;
   private final int keep;
   private final ObjectMapper mapper;
@@ -135,6 +138,38 @@ public class ShowStore {
    */
   public Path upload() throws IOException {
     return Files.createTempFile(Files.createDirectories(dir.resolve("tmp")), "upload", ".bin");
+  }
+
+  /**
+   * Keeps what a slideshow was made from, in its folder: it goes when the slideshow does.
+   *
+   * @param id the slideshow's id
+   * @param answers what its maker asked for, and what was made of it
+   * @throws IOException if it can't be written
+   */
+  public void keep(final String id, final ShowAnswers answers) throws IOException {
+    Files.write(folder(id).resolve(ANSWERS), mapper.writeValueAsBytes(answers));
+  }
+
+  /**
+   * What a kept slideshow was made from.
+   *
+   * @param id the slideshow's id
+   * @return the answers, or empty for a slideshow made before they were kept (or an id that is not
+   *     one of ours)
+   */
+  public Optional<ShowAnswers> answers(final String id) {
+    if (!ID.matcher(id).matches()) return Optional.empty();
+    final Path json = dir.resolve(id).resolve(ANSWERS);
+    try {
+      return Optional.of(mapper.readValue(Files.readAllBytes(json), ShowAnswers.class));
+    } catch (java.nio.file.NoSuchFileException e) {
+      // Made before answers were kept, or gone with its slideshow.
+      return Optional.empty();
+    } catch (IOException e) {
+      log.warn("ShowStore: can't read {} -- {}", json, e.toString());
+      return Optional.empty();
+    }
   }
 
   /**

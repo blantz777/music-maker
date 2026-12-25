@@ -25,6 +25,27 @@ The music step goes through the router, as text to speech does: ACE-Step runs on
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
 and loads it again afterwards (`Ai-router/documentation/reference/media.md`, "Song generation").
 
+## Making a song again
+
+A song is kept with every answer it was made from (`<id>.json`, the `Song`), for as long as the
+song is. Its maker, and nobody else, gets them back (`GET /api/songs/{id}/answers`; 403 for
+anyone else: the answers say things about two people, and everyone can open every song), and
+with them three buttons under the song:
+
+- **Another take** opens the questions at the style, with everything before it as it was. New
+  lyrics are written from the same story, and they can be sung in another style, voice, tempo or
+  length.
+- **Same lyrics, new music** shows the title and the lyrics to change, for when a word or a line
+  is slightly off, and the style, voice and tempo. Nothing is written: the lyrics are sung as they
+  stand on the page (`POST /api/songs/{id}/takes`, `LyricsWriter.typed` tidies what was typed:
+  section names as `[Verse 1]`, at most 80 sung lines). Left as it is, it is another performance
+  of the same song.
+- **Change my answers** opens the first question with every answer filled in.
+
+Each makes a new song beside the first, which stays; a take counts against a visitor's share as
+a new song does, and a visitor's changed lyrics are read as their answers are. A song made
+before an answer was asked for has that answer's default.
+
 ## Who may change what
 
 Everyone who can open the page sees and plays every song and slideshow, but only its maker renames
@@ -112,7 +133,10 @@ song too. Where it says how people look ("she is 52 with short blond hair"), tho
 once and added to every picture that shows them, so the people stay alike. When the description
 or the words say that years pass ("now, 27 years later"), the people are listed for the earlier
 time and for now, each picture belongs to one of the two, and its people look their age then; each slideshow's folder
-keeps `scenes.txt`, what every picture was painted from. A recording
+keeps `scenes.txt`, what every picture was painted from, and `answers.json` (`ShowAnswers`): what
+its maker asked for (title, song or where the recording came from, description, how many photos),
+the words heard in an uploaded recording, and the scenes, kept for as long as the slideshow is, as
+a song's answers are. Nothing serves either file. A recording
 with fewer than eight words is painted from the description alone, or from its title. Painted slideshows are painted one at a
 time, in the order they were asked for (`WaitingLine`): the art server paints one picture at a
 time, so two at once would take turns picture by picture and both finish late. One that waits
@@ -187,7 +211,7 @@ to a full roast) and what it must leave out; both go to the lyric writer.
 From outside the home network Music Maker is there to try out, not to keep things in (music-maker#3):
 
 - **Making is through the demo address.** At `/music/` an outside visitor plays what is there
-  and opens gift links; the page hides the making buttons and points to `/demo/music/`. Apache
+  and opens gift links; the page hides the making buttons, without a word about `/demo/music/`. Apache
   passes that on to the same app with the header `X-Demo`, and removes the header from everything
   else it receives (`cluster-build/ops/apache/demo.conf`). A `POST` from outside without it is
   answered 403. Renaming and deleting one's own are not `POST`s and work at either address.
@@ -229,7 +253,7 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 | `MusicClient` | The router's `POST /v1/audio/music`: style, lyrics, length and tempo in, MP3 out. |
 | `SongJobs` | Runs a song in the background; the job id is the song id. Jobs are forgotten an hour after they finish, or when their song is deleted or renamed. |
 | `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps `music-maker.max-songs` (100, everyone's together); `FairShare` starts no song there is no room for. Renames and removes a song. |
-| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`. |
+| `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`; for a song's maker, `GET /api/songs/{id}/answers` and `POST /api/songs/{id}/takes` ("Making a song again"). |
 | `LyricsPicture`, `LyricsPictureController` | A song's lyrics as a picture to print (1600x2000 PNG, the title under it): `GET /api/songs/{id}/lyrics/heart` sets them row by row inside a heart, in capitals, at the largest type that lets the whole song in, with little hearts filling what is left of the tip; `.../lyrics/spiral` winds them like a record's groove from the rim in to a red label. Drawn in Java2D when asked for (about a second for the heart), by no model, so every word is the song's own; nothing is kept. Where each word goes (`fill`, `wind`) is worked out apart from the drawing, from how wide the face sets a text at size 1, so it is tested without a font. The page shows it on a card under the song's lyrics (`lyricsCard` in `app.js`); a gift page shows the heart without being asked, and a gift that plays a slideshow has the card under the slideshow. |
 | `FairShare`, `Limits`, `WriteGuard` | What a visitor from outside may make ("A fair share for visitors"): `FairShare` decides, `Limits` are its settings, and `WriteGuard` is the filter that asks it before a request's body is read. |
 | `Shelf`, `Keep`, `DemoUse` | "Open for demonstrations": `Shelf` knows which outside songs and slideshows may give way or are past their time and sweeps them every hour; `Keep` and `DemoUse` are the settings. The demo address, the day's share and the browser's work are asked for by `FairShare` and `WriteGuard`. |

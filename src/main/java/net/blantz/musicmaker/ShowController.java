@@ -198,8 +198,11 @@ public class ShowController {
     }
     final List<Path> kept = new ArrayList<>();
     for (final MultipartFile photo : given) kept.add(keep(photo));
+    // Where the recording came from is kept with the slideshow: the link, or the file's name.
+    final String source =
+        clean(upload ? java.util.Objects.requireNonNullElse(name, "") : link, ABOUT_MAX);
     final ShowJobs.Request request =
-        new ShowJobs.Request(titled(title, name), song, recording, described, kept);
+        new ShowJobs.Request(titled(title, name), song, recording, described, kept, source);
     for (final String old : past) shelf.dropShow(old);
     for (final String old : giving) shelf.dropShow(old);
     // A visitor's photos and painted pictures are looked at in the job, before they are kept.

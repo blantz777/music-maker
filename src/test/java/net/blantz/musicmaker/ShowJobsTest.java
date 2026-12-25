@@ -144,6 +144,9 @@ class ShowJobsTest {
             new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Road trip", 1, 2, null, null));
     final Show kept = new Show(id, "Road trip", "", 100.0, 2, false, NOW);
     assertThat(store.find(id)).contains(kept);
+    // What it was made from is kept with it; photos are neither heard nor planned.
+    assertThat(store.answers(id))
+        .contains(new ShowAnswers("Road trip", "", "", "", 2, "", List.of()));
     assertThat(jobs.get(id))
         .contains(new ShowJobs.Job(id, ShowJobs.Stage.DONE, "Road trip", 2, 2, null, NOW));
     // The uploads are gone once they are used.
@@ -167,6 +170,9 @@ class ShowJobsTest {
     assertThat(Files.readAllBytes(folder.resolve("slide-1.jpg"))).asString().isEqualTo("one");
     assertThat(Files.readAllBytes(folder.resolve("slide-2.jpg"))).asString().isEqualTo("two");
     assertThat(folder.resolve("scenes.txt")).hasContent("Asked: \none\ntwo");
+    // The title is kept as it was asked for (none: the song's was taken), with the scenes painted.
+    assertThat(store.answers(id))
+        .contains(new ShowAnswers("", SONG, "", "", 0, "", List.of("one", "two")));
     verify(art).paint(ArtClient.Kind.SLIDE, "one");
     verify(art).paint(ArtClient.Kind.SLIDE, "two");
     verify(media).writeJpeg(folder.resolve("painting.png"), folder.resolve("slide-1.jpg"), 1920);
@@ -212,6 +218,8 @@ class ShowJobsTest {
     assertThat(seen.get(0))
         .isEqualTo(new ShowJobs.Job(id, ShowJobs.Stage.WORDS, "Slideshow", 0, 0, null, null));
     assertThat(store.find(id).orElseThrow().slides()).isEqualTo(1);
+    assertThat(store.answers(id))
+        .contains(new ShowAnswers("", "", "", "", 0, words, List.of("one")));
   }
 
   @Test
@@ -843,5 +851,48 @@ class ShowJobsTest {
     verify(media)
         .writeJpeg(any(), eq(dir.resolve("shows").resolve(id).resolve("slide-0.jpg")), eq(1920));
     assertThat(store.find(id)).isPresent();
+  }
+
+  @Test
+  void whereARecordingCameFromAndWhatWasAskedOfThePicturesAreKept() throws Exception {
+    final String words = "we grew up in Ohio on a squeaky bunk";
+    when(transcriber.words(any())).thenReturn(words);
+    when(planner.plan("Ours", words, "paper cut-outs", 5)).thenReturn(List.of("one"));
+    final String id =
+        jobs.submit(
+            new ShowJobs.Request(
+                "Ours",
+                "",
+                upload("a.mp3", 1),
+                "paper cut-outs",
+                List.of(),
+                "https://example.com/ours.mp3"));
+    assertThat(store.answers(id))
+        .contains(
+            new ShowAnswers(
+                "Ours",
+                "",
+                "https://example.com/ours.mp3",
+                "paper cut-outs",
+                0,
+                words,
+                List.of("one")));
+    // A song's description is kept too, and nothing is heard.
+    song();
+    when(planner.plan("Dana's Day", "[Verse 1]\nOh Dana", "blond hair", 5))
+        .thenReturn(List.of("two"));
+    final String sung = jobs.submit(new ShowJobs.Request("", SONG, null, "blond hair", List.of()));
+    assertThat(store.answers(sung))
+        .contains(new ShowAnswers("", SONG, "", "blond hair", 0, "", List.of("two")));
+  }
+
+  @Test
+  void aSlideshowThatFailsKeepsNoAnswers() throws Exception {
+    when(art.paint(any(), anyString())).thenThrow(new IOException("art down"));
+    when(planner.plan(anyString(), anyString(), anyString(), anyInt())).thenReturn(List.of("one"));
+    final String id =
+        jobs.submit(new ShowJobs.Request("T", "", upload("a.mp3", 1), "x", List.of()));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.ERROR);
+    assertThat(store.answers(id)).isEmpty();
   }
 }

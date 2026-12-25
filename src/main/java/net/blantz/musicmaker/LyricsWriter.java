@@ -73,6 +73,11 @@ public class LyricsWriter {
   /** Lines kept in the outro. */
   static final int OUTRO_LINES = 2;
 
+  /** Sung lines kept of lyrics a maker typed, and the longest of them. */
+  static final int TYPED_LINES = 80;
+
+  static final int TYPED_LINE_MAX = 120;
+
   private static final Pattern TITLE = Pattern.compile("(?im)^\\W*title\\W*:\\s*(.+?)\\s*$");
 
   /** A section heading however the model wrote it: [Verse 1], (Chorus), Bridge:, Outro. */
@@ -168,12 +173,7 @@ public class LyricsWriter {
    * Song for ...".
    */
   static Lyrics parse(final String answer, final SongRequest song) {
-    final String plain =
-        answer
-            .replaceAll("[*#`\"\u201C\u201D]", "")
-            .replaceAll("[\u2010\u2011]", "-")
-            .replaceAll("\\s*[\u2013\u2014\u2026]\\s*", ", ")
-            .replaceAll("[\u2018\u2019]", "'");
+    final String plain = plain(answer);
     final Matcher m = TITLE.matcher(plain);
     final String title = m.find() ? m.group(1) : "A Song for " + song.to();
     final List<String> lines = new ArrayList<>();
@@ -192,6 +192,42 @@ public class LyricsWriter {
       }
     }
     return new Lyrics(title, String.join("\n", lines));
+  }
+
+  /**
+   * Lyrics a maker typed or changed, as the music model takes them: the same plain marks as written
+   * lyrics, section headings as {@code [Verse 1]}, a blank line before each section, and a first
+   * section named when the maker gave none. Unlike written lyrics a section may have any number of
+   * lines; only the whole is capped.
+   *
+   * @param text what was typed
+   * @return the lyrics, or the empty string when there is no line to sing
+   */
+  public static String typed(final String text) {
+    final List<String> lines = new ArrayList<>();
+    int sung = 0;
+    for (final String raw : plain(text).lines().toList()) {
+      final String whole = raw.replaceAll("\\p{Cntrl}", " ").strip();
+      final String line = whole.substring(0, Math.min(whole.length(), TYPED_LINE_MAX)).strip();
+      final Matcher tag = TAG.matcher(line);
+      if (tag.matches()) {
+        if (!lines.isEmpty()) lines.add("");
+        lines.add("[" + capitalized(tag.group(1)) + "]");
+      } else if (!line.isEmpty() && sung < TYPED_LINES) {
+        if (lines.isEmpty()) lines.add("[Verse 1]");
+        lines.add(line);
+        sung++;
+      }
+    }
+    return sung == 0 ? "" : String.join("\n", lines);
+  }
+
+  /** Without markdown and quotation marks, and with plain hyphens, commas and apostrophes. */
+  private static String plain(final String text) {
+    return text.replaceAll("[*#`\"\u201C\u201D]", "")
+        .replaceAll("[\u2010\u2011]", "-")
+        .replaceAll("\\s*[\u2013\u2014\u2026]\\s*", ", ")
+        .replaceAll("[\u2018\u2019]", "'");
   }
 
   private static String capitalized(final String words) {

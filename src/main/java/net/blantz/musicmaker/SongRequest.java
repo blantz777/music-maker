@@ -101,6 +101,42 @@ public record SongRequest(
     return null;
   }
 
+  /**
+   * These answers with another sound, for a take that keeps the song's lyrics.
+   *
+   * @param newStyle a {@link Catalog.Style} id, or a style typed in; blank keeps this one's
+   * @param newVoice a {@link Catalog.Voice} id; blank keeps this one's
+   * @param newTempo a {@link Catalog.Tempo} id; blank keeps this one's
+   * @return the answers, everything else as it was
+   */
+  public SongRequest sounding(
+      final @Nullable String newStyle,
+      final @Nullable String newVoice,
+      final @Nullable String newTempo) {
+    return new SongRequest(
+        to,
+        from,
+        toSoundsLike,
+        fromSoundsLike,
+        occasion,
+        relationship,
+        or(newStyle, style),
+        or(newVoice, voice),
+        tone,
+        or(newTempo, tempo),
+        length,
+        howMet,
+        thinkOf,
+        facts,
+        cover,
+        teasing,
+        avoid);
+  }
+
+  private static String or(final @Nullable String given, final String kept) {
+    return given == null || given.isBlank() ? kept : given;
+  }
+
   /** One line, without control characters, at most {@code max} long. */
   private static String clean(final @Nullable String value, final int max) {
     if (value == null) return "";

@@ -536,4 +536,159 @@ class SongControllerTest {
     assertThat(safety.hidden("s1")).isFalse();
     assertThat(safety.reports()).isEmpty();
   }
+
+  // -- Making a kept song again -------------------------------------------------------------------
+
+  @Test
+  void aSongsAnswersAreForItsMakerAlone() throws Exception {
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(store.find("gone")).thenReturn(Optional.empty());
+    when(makers.may("gone")).thenReturn(true);
+    // Someone else's: what was said about two people stays with whoever said it.
+    assertThat(controller.answers("s1").getStatusCode().value()).isEqualTo(403);
+    assertThat(controller.answers("s1").getBody()).isNull();
+    when(makers.may("s1")).thenReturn(true);
+    final ResponseEntity<SongRequest> own = controller.answers("s1");
+    assertThat(own.getStatusCode().value()).isEqualTo(200);
+    assertThat(own.getBody()).isEqualTo(Songs.dana());
+    assertThat(controller.answers("gone").getStatusCode().value()).isEqualTo(404);
+    // A reported song is gone for its maker too.
+    safety.report("s1", "");
+    assertThat(controller.answers("s1").getStatusCode().value()).isEqualTo(404);
+  }
+
+  @Test
+  void aTakeSingsTheKeptLyricsAgainWithoutWritingAny() throws Exception {
+    final Song song = new Song("s1", "Dana's Day", "[Verse 1]\nOh Dana", "s", Songs.dana(), NOW);
+    when(store.find("s1")).thenReturn(Optional.of(song));
+    when(store.list()).thenReturn(List.of(song));
+    when(makers.may("s1")).thenReturn(true);
+    final Lyrics same = new Lyrics("Dana's Day", "[Verse 1]\nOh Dana");
+    when(jobs.submit(Songs.dana(), false, same)).thenReturn("id-2");
+    final ResponseEntity<Map<String, String>> res =
+        controller.take("s1", new SongController.Take(null, null, null, null, null));
+    assertThat(res.getStatusCode().value()).isEqualTo(202);
+    assertThat(res.getBody()).isEqualTo(Map.of("id", "id-2"));
+    // A song of its own, its maker's, and recorded; the first one stays.
+    org.mockito.Mockito.verify(makers).claim("id-2");
+    assertThat(safety.record("id-2")).isPresent();
+    org.mockito.Mockito.verify(store, org.mockito.Mockito.never())
+        .remove(org.mockito.ArgumentMatchers.any());
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never()).submit(Songs.dana());
+    // Blanks keep the song's own too.
+    when(jobs.submit(Songs.dana(), false, same)).thenReturn("id-3");
+    assertThat(controller.take("s1", new SongController.Take(" ", " \n ", "", "", "")).getBody())
+        .isEqualTo(Map.of("id", "id-3"));
+  }
+
+  @Test
+  void aTakeSingsTheLyricsAsTheirMakerChangedThemAndSoundsAsAsked() throws Exception {
+    final Song song = new Song("s1", "Dana's Day", "[Verse 1]\nOh Dana", "s", Songs.dana(), NOW);
+    when(store.find("s1")).thenReturn(Optional.of(song));
+    when(makers.may("s1")).thenReturn(true);
+    final SongRequest sound = Songs.dana().sounding("sea shanty", "female", "slow");
+    final Lyrics changed =
+        new Lyrics("Dana's Big Day", "[Verse 1]\nOh Dana dear\n\n[Chorus]\nSing");
+    when(jobs.submit(sound, false, changed)).thenReturn("id-2");
+    final SongController.Take take =
+        new SongController.Take(
+            "  Dana's Big\tDay ",
+            "verse 1\nOh Dana dear\nchorus\nSing",
+            "sea shanty",
+            "female",
+            "slow");
+    assertThat(controller.take("s1", take).getBody()).isEqualTo(Map.of("id", "id-2"));
+    // A title is one line of at most the usual length.
+    final String longTitle = "T".repeat(ShowController.TITLE_MAX + 5);
+    when(jobs.submit(
+            Songs.dana(),
+            false,
+            new Lyrics("T".repeat(ShowController.TITLE_MAX), "[Verse 1]\nOh Dana")))
+        .thenReturn("id-3");
+    assertThat(
+            controller
+                .take("s1", new SongController.Take(longTitle, null, null, null, null))
+                .getBody())
+        .isEqualTo(Map.of("id", "id-3"));
+  }
+
+  @Test
+  void aTakeIsOnlyOfOnesOwnKeptSong() throws Exception {
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(store.find("gone")).thenReturn(Optional.empty());
+    when(makers.may("gone")).thenReturn(true);
+    final SongController.Take take = new SongController.Take(null, null, null, null, null);
+    assertThat(controller.take("s1", take).getStatusCode().value()).isEqualTo(403);
+    assertThat(controller.take("gone", take).getStatusCode().value()).isEqualTo(404);
+    when(makers.may("s1")).thenReturn(true);
+    safety.report("s1", "");
+    assertThat(controller.take("s1", take).getStatusCode().value()).isEqualTo(404);
+    org.mockito.Mockito.verifyNoInteractions(jobs);
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never())
+        .claim(org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void aVisitorsTakeIsReadBeforeItIsStartedAndCheckedWhileItIsMade() throws Exception {
+    final Song song = new Song("s1", "Dana's Day", "[Verse 1]\nOh Dana", "s", Songs.dana(), NOW);
+    when(store.find("s1")).thenReturn(Optional.of(song));
+    when(makers.may("s1")).thenReturn(true);
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    final SongRequest shanty = Songs.dana().sounding("sea shanty", null, null);
+    final Lyrics typed = new Lyrics("New", "[Verse 1]\nHello");
+    when(jobs.submit(shanty, true, typed)).thenReturn("id-2");
+    assertThat(
+            controller
+                .take("s1", new SongController.Take("New", "Hello", "sea shanty", null, null))
+                .getBody())
+        .isEqualTo(Map.of("id", "id-2"));
+    // The title, the lyrics, and a style that was typed in; a listed style is not a visitor's word.
+    org.mockito.Mockito.verify(reader).words("New", "[Verse 1]\nHello", "sea shanty");
+    when(jobs.submit(Songs.dana(), true, typed)).thenReturn("id-3");
+    controller.take("s1", new SongController.Take("New", "Hello", null, null, null));
+    org.mockito.Mockito.verify(reader).words("New", "[Verse 1]\nHello", "");
+    // Refused words start nothing.
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.REFUSED, "hate"));
+    final ResponseEntity<Map<String, String>> refused =
+        controller.take("s1", new SongController.Take("Bad", "Worse", null, null, null));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.times(2))
+        .submit(
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyBoolean(),
+            org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void aTakeIsHeldToTheSameShareAsANewSong() throws Exception {
+    final FairShare gate = mock(FairShare.class);
+    final SongController held =
+        new SongController(
+            jobs,
+            store,
+            covers,
+            makers,
+            gate,
+            Songs.shelf(store, jobs, makers),
+            Songs.keep(),
+            safety);
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(makers.may("s1")).thenReturn(true);
+    when(gate.start(
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyInt(),
+            org.mockito.ArgumentMatchers.anyInt()))
+        .thenReturn("Not just now.");
+    final ResponseEntity<Map<String, String>> res =
+        held.take("s1", new SongController.Take(null, null, null, null, null));
+    assertThat(res.getStatusCode().value()).isEqualTo(429);
+    assertThat(res.getBody()).isEqualTo(Map.of("error", "Not just now."));
+    org.mockito.Mockito.verify(jobs, org.mockito.Mockito.never())
+        .submit(
+            org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.anyBoolean(),
+            org.mockito.ArgumentMatchers.any());
+  }
 }

@@ -47,6 +47,9 @@ public class WriteGuard extends OncePerRequestFilter {
   static final String NO_ROOM =
       "Too many uploads are waiting just now. Please try again in a few minutes.";
 
+  /** How the address of another take of a kept song ends: a song is started there too. */
+  private static final String TAKES = "/takes";
+
   private static final Set<String> READS = Set.of("GET", "HEAD", "OPTIONS");
 
   private final FairShare gate;
@@ -105,7 +108,7 @@ public class WriteGuard extends OncePerRequestFilter {
     }
     // Last, so that a request refused for another reason doesn't use up the page's work.
     final String proved =
-        making && (uri.endsWith("/api/songs") || uri.endsWith("/api/shows"))
+        making && (uri.endsWith("/api/songs") || uri.endsWith("/api/shows") || uri.endsWith(TAKES))
             ? gate.proved(outside, request.getHeader(ProofOfWork.HEADER))
             : null;
     if (proved != null) {

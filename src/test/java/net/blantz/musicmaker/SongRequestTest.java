@@ -88,4 +88,42 @@ class SongRequestTest {
     assertThat(Songs.bare("Dana", " ").problem()).contains("who the song is from");
     assertThat(Songs.bare("Dana", "Brian").problem()).isNull();
   }
+
+  @Test
+  void anotherSoundKeepsEverythingElse() {
+    final SongRequest dana = Songs.dana();
+    final SongRequest other = dana.sounding("pop", "female", "slow");
+    assertThat(other.style()).isEqualTo("pop");
+    assertThat(other.voice()).isEqualTo("female");
+    assertThat(other.tempo()).isEqualTo("slow");
+    // Each of the three alone, so that none is mistaken for another.
+    assertThat(dana.sounding("pop", null, null))
+        .isEqualTo(
+            new SongRequest(
+                "Dana",
+                "Brian",
+                "",
+                "",
+                "Birthday",
+                "sister",
+                "pop",
+                "male",
+                "funny",
+                "upbeat",
+                "medium",
+                "shared a bunk bed in Ohio",
+                "her laugh",
+                "loves kayaking",
+                "a red kayak on a lake",
+                "plenty",
+                "her ex Kevin"));
+    assertThat(dana.sounding(null, "female", null).voice()).isEqualTo("female");
+    assertThat(dana.sounding(null, "female", null).style()).isEqualTo("country");
+    assertThat(dana.sounding(null, null, "slow").tempo()).isEqualTo("slow");
+    assertThat(dana.sounding(null, null, "slow").tone()).isEqualTo("funny");
+    assertThat(dana.sounding(null, null, "slow").length()).isEqualTo("medium");
+    // A blank keeps the song's own.
+    assertThat(dana.sounding(null, null, null)).isEqualTo(dana);
+    assertThat(dana.sounding("", " ", "\t")).isEqualTo(dana);
+  }
 }

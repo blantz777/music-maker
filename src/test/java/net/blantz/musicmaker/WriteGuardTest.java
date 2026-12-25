@@ -97,7 +97,8 @@ class WriteGuardTest {
             shows,
             store,
             roomy);
-    for (final String path : List.of("/api/songs", "/api/shows")) {
+    // A take of a kept song starts a song too.
+    for (final String path : List.of("/api/songs", "/api/shows", "/api/songs/some-id/takes")) {
       final MockHttpServletResponse response = new MockHttpServletResponse();
       strict.doFilter(outside("POST", path, KEY), response, new MockFilterChain());
       assertThat(response.getStatus()).isEqualTo(403);

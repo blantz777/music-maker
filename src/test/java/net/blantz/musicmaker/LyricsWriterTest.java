@@ -176,4 +176,48 @@ class LyricsWriterTest {
       wireMock.stop();
     }
   }
+
+  @Test
+  void typedLyricsKeepTheirLinesAndGetPlainHeadings() {
+    final String typed =
+        LyricsWriter.typed(
+            "verse 1\n  Oh Dana, it\u2019s your day  \n\n\nAnd \"we\" all say\n(chorus)\n"
+                + "Sing \u2014 loud\n\n**Outro:**\nBye\tnow");
+    assertThat(typed)
+        .isEqualTo(
+            "[Verse 1]\nOh Dana, it's your day\nAnd we all say\n\n[Chorus]\nSing, loud\n\n"
+                + "[Outro]\nBye now");
+  }
+
+  @Test
+  void typedLyricsWithoutAHeadingStartAVerseAndASectionMayBeAnyLength() {
+    assertThat(LyricsWriter.typed("One\nTwo\nThree\nFour\nFive\nSix"))
+        .isEqualTo("[Verse 1]\nOne\nTwo\nThree\nFour\nFive\nSix");
+    // A heading first is left as the first section.
+    assertThat(LyricsWriter.typed("[Chorus]\nOne")).isEqualTo("[Chorus]\nOne");
+  }
+
+  @Test
+  void typedLyricsWithNothingToSingAreEmpty() {
+    assertThat(LyricsWriter.typed("")).isEmpty();
+    assertThat(LyricsWriter.typed(" \n\n ")).isEmpty();
+    assertThat(LyricsWriter.typed("[Verse 1]\n\n[Chorus]")).isEmpty();
+  }
+
+  @Test
+  void typedLyricsAreCappedInLinesAndInLength() {
+    final String line = "la ".repeat(50).strip();
+    final String long81 = (line + "\n").repeat(LyricsWriter.TYPED_LINES + 1) + "[Outro]\nlast";
+    final List<String> kept = LyricsWriter.typed(long81).lines().toList();
+    // The heading the maker left out, the lines up to the limit, then the outro's heading alone.
+    assertThat(kept).hasSize(1 + LyricsWriter.TYPED_LINES + 2);
+    assertThat(kept.get(1)).hasSize(LyricsWriter.TYPED_LINE_MAX - 1).endsWith("la");
+    assertThat(kept.get(LyricsWriter.TYPED_LINES)).isEqualTo(kept.get(1));
+    assertThat(kept.subList(LyricsWriter.TYPED_LINES + 1, kept.size()))
+        .containsExactly("", "[Outro]");
+    // A line of exactly the limit is kept whole.
+    final String exact = "x".repeat(LyricsWriter.TYPED_LINE_MAX);
+    assertThat(LyricsWriter.typed(exact + "y")).isEqualTo("[Verse 1]\n" + exact);
+    assertThat(LyricsWriter.typed(exact)).isEqualTo("[Verse 1]\n" + exact);
+  }
 }

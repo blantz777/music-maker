@@ -312,4 +312,44 @@ class SongJobsTest {
                 Safety.LYRICS_UNCHECKED))
         .isEqualTo(Safety.LYRICS_UNCHECKED);
   }
+
+  @Test
+  void givenLyricsAreSungAsTheyAreAndNothingIsWritten() throws Exception {
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final Lyrics given = new Lyrics("Dana Again", "[Verse 1]\nOh Dana");
+    final String id = jobs.submit(Songs.dana(), false, given);
+    org.mockito.Mockito.verifyNoInteractions(writer);
+    verify(music)
+        .compose(SongSound.style(Songs.dana()), "[Verse 1]\nOh Dana", SongSound.MIN_SECONDS, 126);
+    final Song song =
+        new Song(
+            id,
+            "Dana Again",
+            "[Verse 1]\nOh Dana",
+            SongSound.style(Songs.dana()),
+            Songs.dana(),
+            NOW);
+    verify(store).save(org.mockito.ArgumentMatchers.eq(song), any());
+    verify(covers).start(song);
+  }
+
+  @Test
+  void aVisitorsGivenLyricsAreReadBeforeTheyAreSung() throws Exception {
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final SongJobs jobs = checking();
+    final String id = jobs.submit(Songs.dana(), true, new Lyrics("T", "[Verse 1]\nHi"));
+    final org.mockito.InOrder order = org.mockito.Mockito.inOrder(safety, music);
+    order.verify(safety).lyrics("T", "[Verse 1]\nHi");
+    order.verify(music).compose(anyString(), anyString(), anyInt(), anyInt());
+    org.mockito.Mockito.verifyNoInteractions(writer);
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(SongJobs.Stage.DONE);
+    // Refused ones are not sung.
+    org.mockito.Mockito.doThrow(new Safety.Refused(Safety.LYRICS_REFUSED))
+        .when(safety)
+        .lyrics(any(), any());
+    final String refused = jobs.submit(Songs.dana(), true, new Lyrics("T", "[Verse 1]\nNo"));
+    assertThat(jobs.get(refused).orElseThrow().error()).isEqualTo(Safety.LYRICS_REFUSED);
+    verify(music, org.mockito.Mockito.times(1))
+        .compose(anyString(), anyString(), anyInt(), anyInt());
+  }
 }

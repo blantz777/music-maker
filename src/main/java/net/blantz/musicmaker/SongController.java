@@ -18,7 +18,9 @@ package net.blantz.musicmaker;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import net.blantz.appcommons.Makers;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -123,6 +125,79 @@ public class SongController {
     // and before the day's share is asked for, so that refused words use none of it.
     final String unfit = safety.words(typed(request));
     if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
+    return start(request, null);
+  }
+
+  /**
+   * The answers a kept song was made from, for its maker alone: they hold what was said about two
+   * people, and everyone can open every song. The page fills the questions with them for another
+   * take or a change of answers.
+   *
+   * @param id the song's id
+   * @return the answers; 403 for someone else's song; 404 if there is no such song, or it is
+   *     reported
+   */
+  @GetMapping("/songs/{id}/answers")
+  public ResponseEntity<SongRequest> answers(@PathVariable final String id) {
+    final Optional<Song> song = store.find(id).filter(s -> safety.shown(id));
+    if (song.isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    return ResponseEntity.ok(song.get().request());
+  }
+
+  /**
+   * What another take of a kept song changes. Everything is optional: a blank keeps the song's own.
+   *
+   * @param title the take's title
+   * @param lyrics its lyrics, as the maker changed them
+   * @param style a {@link Catalog.Style} id, or a style typed in
+   * @param voice a {@link Catalog.Voice} id
+   * @param tempo a {@link Catalog.Tempo} id
+   */
+  public record Take(
+      @Nullable String title,
+      @Nullable String lyrics,
+      @Nullable String style,
+      @Nullable String voice,
+      @Nullable String tempo) {}
+
+  /**
+   * Starts another take of a kept song that keeps its lyrics, or sings them as its maker changed
+   * them: nothing is written, only sung. The take is a song of its own, kept with the first one's
+   * answers; the first one stays.
+   *
+   * @param id the kept song's id
+   * @param take what to change
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a visitor's words can't be used;
+   *     403 for someone else's song; 404 if there is no such song, or it is reported; 429 as {@link
+   *     #create(SongRequest)} answers it
+   * @throws IOException if the maker's oldest song can't be dropped to make room
+   */
+  @PostMapping("/songs/{id}/takes")
+  public ResponseEntity<Map<String, String>> take(
+      @PathVariable final String id, @RequestBody final Take take) throws IOException {
+    final Optional<Song> kept = store.find(id).filter(s -> safety.shown(id));
+    if (kept.isEmpty()) return ResponseEntity.notFound().build();
+    if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    final Song song = kept.get();
+    final SongRequest request = song.request().sounding(take.style(), take.voice(), take.tempo());
+    final String title = ShowController.clean(or(take.title()), ShowController.TITLE_MAX);
+    final String typed = LyricsWriter.typed(or(take.lyrics()));
+    final Lyrics lyrics =
+        new Lyrics(title.isEmpty() ? song.title() : title, typed.isEmpty() ? song.lyrics() : typed);
+    final String custom = Catalog.style(request.style()).isPresent() ? "" : request.style();
+    final String unfit = safety.words(lyrics.title(), lyrics.text(), custom);
+    if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
+    return start(request, lyrics);
+  }
+
+  private static String or(final @Nullable String given) {
+    return given == null ? "" : given;
+  }
+
+  /** Makes room, asks whether one more may be made, and starts it. */
+  private ResponseEntity<Map<String, String>> start(
+      final SongRequest request, final @Nullable Lyrics given) throws IOException {
     final List<String> kept = store.list().stream().map(Song::id).toList();
     final List<String> unfinished = jobs.unfinished();
     // A maker keeps only so many: their oldest make room, never someone else's.
@@ -137,7 +212,10 @@ public class SongController {
     for (final String old : past) shelf.dropSong(old);
     for (final String old : giving) shelf.dropSong(old);
     // A visitor's lyrics and cover are looked at in the job, before they are kept.
-    final String id = safety.checked() ? jobs.submit(request, true) : jobs.submit(request);
+    final String id =
+        given != null
+            ? jobs.submit(request, safety.checked(), given)
+            : safety.checked() ? jobs.submit(request, true) : jobs.submit(request);
     makers.claim(id);
     // Who asked for it, kept for the owner alone and longer than the song itself.
     safety.record(id, "song");

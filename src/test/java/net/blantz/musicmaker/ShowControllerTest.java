@@ -134,6 +134,8 @@ class ShowControllerTest {
     assertThat(request.about()).isEmpty();
     assertThat(Files.readAllBytes(request.audio())).containsExactly(1, 2);
     assertThat(request.audio().getParent()).isEqualTo(dir.resolve("tmp"));
+    // Where the recording came from is kept with the slideshow: here, the file's name.
+    assertThat(request.source()).isEqualTo("memo.m4a");
     assertThat(request.photos()).hasSize(2);
     assertThat(Files.readAllBytes(request.photos().get(0))).containsExactly(3);
     assertThat(Files.readAllBytes(request.photos().get(1))).containsExactly(4);
@@ -203,6 +205,7 @@ class ShowControllerTest {
     when(nameless.getOriginalFilename()).thenReturn(null);
     controller.create("", "", nameless, "", null);
     assertThat(submitted().title()).isEmpty();
+    assertThat(submitted().source()).isEmpty();
   }
 
   @Test
@@ -221,6 +224,8 @@ class ShowControllerTest {
     assertThat(request.title()).isEqualTo("Our song");
     assertThat(request.songId()).isEmpty();
     assertThat(Files.readAllBytes(request.audio())).containsExactly(7, 8);
+    // The link as it was given, not the address the download ended at.
+    assertThat(request.source()).isEqualTo("https://example.com/s");
   }
 
   @Test
@@ -273,6 +278,8 @@ class ShowControllerTest {
     controller.create("T", "", file("memo.m4a", 1), "https://example.com/s.mp3", "", null);
     verify(fetcher, never()).fetch(any(), any());
     assertThat(Files.readAllBytes(submitted().audio())).containsExactly(1);
+    // The upload is where it came from, then, not the link.
+    assertThat(submitted().source()).isEqualTo("memo.m4a");
 
     final ShowJobs other = mock(ShowJobs.class);
     when(fetcher.fetch(any(), any()))

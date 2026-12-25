@@ -171,12 +171,27 @@ public class SongJobs {
    * @return the id to poll with {@link #get(String)}
    */
   public String submit(final SongRequest request, final boolean checked) {
+    return submit(request, checked, null);
+  }
+
+  /**
+   * Starts a song whose lyrics are given: another take of a kept song, sung again as they are or as
+   * its maker changed them. Nothing is written; a checked one's lyrics are read all the same, since
+   * a visitor may have typed them.
+   *
+   * @param request the answers the song is kept with, which also say how it should sound
+   * @param checked whether the lyrics and the cover are checked
+   * @param given the title and lyrics to sing; {@code null} has them written from the answers
+   * @return the id to poll with {@link #get(String)}
+   */
+  public String submit(
+      final SongRequest request, final boolean checked, final @Nullable Lyrics given) {
     final Safety look = checked ? safety : null;
     final Instant cutoff = clock.instant().minus(RETENTION);
     jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
     final String id = UUID.randomUUID().toString();
     jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null));
-    executor.execute(() -> make(id, request, look));
+    executor.execute(() -> make(id, request, look, given));
     return id;
   }
 
@@ -212,11 +227,15 @@ public class SongJobs {
         .map(s -> new Job(s.id(), Stage.DONE, s.title(), s.lyrics(), null, s.created()));
   }
 
-  private void make(final String id, final SongRequest request, final @Nullable Safety look) {
+  private void make(
+      final String id,
+      final SongRequest request,
+      final @Nullable Safety look,
+      final @Nullable Lyrics given) {
     Lyrics lyrics = new Lyrics("", "");
     Stage stage = Stage.LYRICS;
     try {
-      final Lyrics written = writer.write(request);
+      final Lyrics written = given != null ? given : writer.write(request);
       // Refused lyrics are shown to nobody, their maker included.
       if (look != null) look.lyrics(written.title(), written.text());
       lyrics = written;

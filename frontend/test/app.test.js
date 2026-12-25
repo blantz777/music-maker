@@ -9,6 +9,11 @@ const ANSWERS = {
   style: 'country', voice: 'male', tempo: 'style', length: 'short', teasing: 'none',
 }
 const saveAnswers = (a = ANSWERS) => localStorage.setItem('musicmaker.answers', JSON.stringify(a))
+/** "Another take": the questions from the style on, then the song is made. */
+const retake = app => {
+  $('btn-retake').click()
+  for (let i = app.STEPS.findIndex(s => s.id === 'style'); i < app.STEPS.length; i++) next()
+}
 /** Next until the last page. */
 const toLastPage = app => { for (let i = 1; i < app.STEPS.length; i++) next() }
 const DONE = { id: 'song-1', stage: 'DONE', title: 'Dana’s Day', lyrics: '[Verse 1]\nHi Dana' }
@@ -360,7 +365,7 @@ describe('making a song', () => {
     await flush()
     expect(text('song-title')).toBe('Dana’s Day')
 
-    $('btn-retake').click()
+    retake(app)
     await flush()
     expect(text('song-title')).toBe('Take Two')
     expect(fetchMock.mock.calls.filter(c => c[1]?.method === 'POST')).toHaveLength(2)
@@ -385,7 +390,7 @@ describe('making a song', () => {
     toLastPage(app)
     next()
     await flush()
-    $('btn-retake').click()
+    next() // asked for again while the first is still being made
     await flush()
     fetchMock.mockClear()
     await vi.advanceTimersByTimeAsync(app.POLL_MS)
@@ -403,12 +408,179 @@ describe('making a song', () => {
     toLastPage(app)
     next()
     await flush()
-    $('btn-retake').click()
+    next() // asked for again while the first is still being made
     await flush()
     answerOld(reply(DONE))
     await flush()
     expect(visible('panel-working')).toBe(true)
     expect(text('working-song-title')).toBe('Take Two')
+  })
+})
+
+describe('making a kept song again', () => {
+  const LIST = [{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', mine: true, created: '2026-12-04T10:00:00Z' }]
+  const KEPT = { ...ANSWERS, style: 'sea shanty', tempo: 'slow', teasing: '', cover: '', howMet: 'In Ohio' }
+  const ASKED = '/api/songs/song-1/answers'
+  const MINE = ['btn-retake', 'btn-resing', 'btn-change']
+  /** The page on an earlier song, opened from the list by a browser that has typed nothing. */
+  const opened = async (routes = {}) => {
+    const booted = await boot({
+      'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply(DONE), [`GET ${ASKED}`]: reply(KEPT), ...routes,
+    })
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    return booted
+  }
+  const body = (fetchMock, url) => JSON.parse(calls(fetchMock, 'POST', url).at(-1)[1].body)
+
+  it('offers it to the song’s maker alone', async () => {
+    await opened()
+    for (const id of MINE) expect(visible(id)).toBe(true)
+    // Someone else's song: the answers are refused, and none of the three is there.
+    await opened({ [`GET ${ASKED}`]: reply(null, { status: 403 }) })
+    for (const id of MINE) expect(visible(id)).toBe(false)
+    expect(visible('btn-new')).toBe(true)
+    // Nor when the answers can't be had at all.
+    await opened({ [`GET ${ASKED}`]: new Error('offline') })
+    for (const id of MINE) expect(visible(id)).toBe(false)
+  })
+
+  it('asks for the answers as the maker, and hides the buttons until they are there', async () => {
+    let answer
+    const { fetchMock } = await opened({ [`GET ${ASKED}`]: () => new Promise(r => { answer = r }) })
+    for (const id of MINE) expect(visible(id)).toBe(false)
+    expect(calls(fetchMock, 'GET', ASKED)[0][1].headers['X-Maker-Key']).toBeTruthy()
+    answer(reply(KEPT))
+    await flush()
+    for (const id of MINE) expect(visible(id)).toBe(true)
+  })
+
+  it('drops answers that arrive after another song was opened', async () => {
+    let answer
+    const { fetchMock } = await opened({
+      'GET /api/songs': reply([...LIST, { ...LIST[0], id: 'song-2' }]),
+      'GET /api/songs/song-2': reply({ ...DONE, id: 'song-2' }),
+      'GET /api/songs/song-2/answers': reply({ ...KEPT, to: 'Zed' }),
+      [`GET ${ASKED}`]: () => new Promise(r => { answer = r }),
+    })
+    document.querySelectorAll('.earlier-song')[1].click()
+    await flush()
+    answer(reply(KEPT))
+    await flush()
+    $('btn-change').click()
+    expect($('input').value).toBe('Zed')
+    expect(calls(fetchMock, 'GET', ASKED)).toHaveLength(1)
+  })
+
+  it('“Change my answers” opens the first question with the song’s answers filled in', async () => {
+    saveAnswers({ to: 'Somebody', from: 'Else' })
+    await opened()
+    $('btn-change').click()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(text('question')).toBe('Who is the song for?')
+    expect($('input').value).toBe('Dana')
+    // They are the page's answers from here on: a reload carries on with them.
+    const saved = JSON.parse(localStorage.getItem('musicmaker.answers'))
+    expect(saved).toMatchObject({ to: 'Dana', from: 'Brian', howMet: 'In Ohio', style: 'sea shanty' })
+    // An answer the song never had keeps its default, and an empty one isn't carried over.
+    expect(saved.teasing).toBe('none')
+    expect(saved).not.toHaveProperty('cover')
+  })
+
+  it('“Another take” opens at the style, with the story as it was, and makes a new song', async () => {
+    const { app, fetchMock } = await opened({
+      'POST /api/songs': reply({ id: 'song-2' }),
+      'GET /api/songs/song-2': reply({ ...DONE, id: 'song-2', title: 'Take Two' }),
+      'GET /api/songs/song-2/answers': reply(KEPT),
+    })
+    $('btn-retake').click()
+    expect(text('question')).toBe('What style of music?')
+    expect($('input').value).toBe('sea shanty')
+    pick('Pop')
+    for (let i = app.STEPS.findIndex(s => s.id === 'style'); i < app.STEPS.length; i++) next()
+    await flush()
+    expect(body(fetchMock, '/api/songs')).toMatchObject({ to: 'Dana', howMet: 'In Ohio', style: 'pop', tempo: 'slow' })
+    expect(text('song-title')).toBe('Take Two')
+  })
+
+  it('“Same lyrics, new music” shows the lyrics to change and how it sounds', async () => {
+    await opened()
+    $('btn-resing').click()
+    expect(visible('panel-resing')).toBe(true)
+    expect($('resing-title').value).toBe('Dana’s Day')
+    expect($('resing-lyrics').value).toBe('[Verse 1]\nHi Dana')
+    // A style that was typed in is offered as it was typed, before the listed ones.
+    expect([...$('resing-style').options].map(o => o.value)).toEqual(['sea shanty', 'country', 'pop'])
+    expect($('resing-style').value).toBe('sea shanty')
+    expect($('resing-voice').value).toBe('male')
+    expect([...$('resing-voice').options].map(o => o.textContent)).toEqual(['A woman’s voice', 'A man’s voice'])
+    expect($('resing-tempo').value).toBe('slow')
+    $('btn-resing-back').click()
+    expect(visible('panel-song')).toBe(true)
+  })
+
+  it('sings the changed lyrics as a new song, and nothing is written', async () => {
+    const { fetchMock } = await opened({
+      [`GET ${ASKED}`]: reply({ ...KEPT, style: 'country' }),
+      'POST /api/songs/song-1/takes': reply({ id: 'song-2' }),
+      'GET /api/songs/song-2': [
+        reply({ id: 'song-2', stage: 'MUSIC', title: 'Dana’s Big Day', lyrics: '[Verse 1]\nHello Dana' }),
+        reply({ id: 'song-2', stage: 'DONE', title: 'Dana’s Big Day', lyrics: '[Verse 1]\nHello Dana' }),
+      ],
+      'GET /api/songs/song-2/answers': reply(KEPT),
+    })
+    $('btn-resing').click()
+    expect([...$('resing-style').options].map(o => o.value)).toEqual(['country', 'pop'])
+    $('resing-title').value = 'Dana’s Big Day'
+    $('resing-lyrics').value = '[Verse 1]\nHello Dana'
+    $('resing-style').value = 'pop'
+    $('resing-voice').value = 'female'
+    $('resing-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    // The page says it is being sung, with the lyrics as they were sent.
+    expect(visible('panel-working')).toBe(true)
+    expect(text('working-title')).toBe('Singing your song…')
+    expect(text('working-lyrics')).toBe('[Verse 1]\nHello Dana')
+    await flush()
+    expect(body(fetchMock, '/api/songs/song-1/takes')).toEqual({
+      title: 'Dana’s Big Day', lyrics: '[Verse 1]\nHello Dana', style: 'pop', voice: 'female', tempo: 'slow',
+    })
+    expect(calls(fetchMock, 'POST', '/api/songs')).toHaveLength(0)
+    expect(localStorage.getItem('musicmaker.pendingSong')).toBe('"song-2"')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-title')).toBe('Dana’s Big Day')
+  })
+
+  it('comes back to the lyrics when the take is refused or fails', async () => {
+    const send = () => $('resing-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await opened({ 'POST /api/songs/song-1/takes': reply({ error: 'Those words can’t be used here.' }, { status: 400 }) })
+    $('btn-resing').click()
+    $('resing-lyrics').value = 'changed'
+    send()
+    await flush()
+    expect(visible('panel-resing')).toBe(true)
+    expect(text('error-box')).toContain('Those words can’t be used here.')
+    expect($('resing-lyrics').value).toBe('changed')
+
+    // A refusal that says nothing (someone else's song, or it is gone).
+    await opened({ 'POST /api/songs/song-1/takes': reply(new Error('no body'), { status: 403 }) })
+    $('btn-resing').click()
+    send()
+    await flush()
+    expect(visible('panel-resing')).toBe(true)
+    expect(text('error-box')).toContain('That song couldn’t be sung again.')
+
+    // The singing itself fails: back to the lyrics, not to the questions.
+    await opened({
+      'POST /api/songs/song-1/takes': reply({ id: 'song-2' }),
+      'GET /api/songs/song-2': reply({ id: 'song-2', stage: 'ERROR', error: 'The music model isn’t answering just now.' }),
+    })
+    $('btn-resing').click()
+    send()
+    await flush()
+    expect(visible('panel-resing')).toBe(true)
+    expect(visible('panel-wizard')).toBe(false)
+    expect(text('error-box')).toContain('The music model isn’t answering just now.')
   })
 })
 
@@ -592,16 +764,15 @@ describe('earlier songs', () => {
     expect(CHOICES.occasions).toContain('Birthday')
   })
 
-  it('only plays at the plain address from outside, and points to the demo page', async () => {
+  it('only plays at the plain address from outside, and says nothing of the demo page', async () => {
     await boot()
     expect(document.body.classList.contains('view-only')).toBe(false)
     expect(document.querySelector('.demo-note')).toBeNull()
     await boot({ 'GET /api/choices': reply({ ...CHOICES, demo: { open: false, link: '../demo/music/', left: 5 } }) })
     expect(document.body.classList.contains('view-only')).toBe(true)
-    const note = document.querySelector('#panel-home > .demo-note')
-    expect(note.textContent).toBe('Everything made here is yours to play. To make a song or slideshow ' +
-      'yourself, open the demo.')
-    expect(note.querySelector('a').getAttribute('href')).toBe('../demo/music/')
+    expect(document.querySelector('.demo-note')).toBeNull()
+    expect(document.querySelector('a[href="../demo/music/"]')).toBeNull()
+    expect(document.getElementById('panel-home').textContent).not.toContain('demo')
     document.body.classList.remove('view-only')
   })
 

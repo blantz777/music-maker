@@ -25,9 +25,8 @@ body {
 .hidden { display: none !important; }
 /* A visitor from outside at the plain address only plays: making is on the demo page. */
 .view-only .makes, .view-only .maker-name, .view-only #btn-song-show, .view-only #btn-song-gift,
-.view-only #btn-retake, .view-only #btn-change, .view-only #btn-new, .view-only #btn-show-video,
+.view-only #btn-retake, .view-only #btn-resing, .view-only #btn-change, .view-only #btn-new, .view-only #btn-show-video,
 .view-only #btn-show-gift { display: none !important; }
-.demo-note a { color: inherit; font-weight: 600; }
 
 /* ── Header ── */
 .header {
@@ -61,14 +60,16 @@ body {
   color: var(--muted); margin: 14px 0 8px;
 }
 /* 16px keeps iPhone Safari from zooming in on focus */
-textarea, input[type="text"], input[type="url"] {
+textarea, select, input[type="text"], input[type="url"] {
   width: 100%; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px;
   color: var(--text); font-size: 16px; padding: 12px 14px;
   outline: none; font-family: inherit; line-height: 1.5;
 }
 textarea { resize: vertical; min-height: 110px; }
-textarea:focus, input:focus { border-color: var(--accent); }
+textarea:focus, select:focus, input:focus { border-color: var(--accent); }
+/* A song's lyrics to change: tall enough to read a verse and a chorus without scrolling. */
+textarea.lyrics-edit { min-height: 380px; }
 input.other { margin-top: 12px; }
 
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }

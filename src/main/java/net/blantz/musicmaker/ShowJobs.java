@@ -122,9 +122,38 @@ public class ShowJobs {
    * @param about what the painted pictures should bring out (of a song or uploaded audio), beside
    *     the lyrics or the recording's own words, which are followed; optional
    * @param photos the user's photos, in order; none has the pictures painted
+   * @param source where an uploaded recording came from, as it is kept with the slideshow: its file
+   *     name, or the link it was fetched from; empty for a song
    */
   public record Request(
-      String title, String songId, @Nullable Path audio, String about, List<Path> photos) {}
+      String title,
+      String songId,
+      @Nullable Path audio,
+      String about,
+      List<Path> photos,
+      String source) {
+
+    /**
+     * A request that says nothing of where its recording came from.
+     *
+     * @param title its title
+     * @param songId the Music Maker song it plays, or empty
+     * @param audio an uploaded recording, when there is no song
+     * @param about what the painted pictures should bring out
+     * @param photos the user's photos
+     */
+    public Request(
+        final String title,
+        final String songId,
+        final @Nullable Path audio,
+        final String about,
+        final List<Path> photos) {
+      this(title, songId, audio, about, photos, "");
+    }
+  }
+
+  /** The pictures of a slideshow, and what was heard and planned on the way to painted ones. */
+  private record Pictures(int slides, String heard, List<String> scenes) {}
 
   /**
    * A job, as the page sees it.
@@ -383,10 +412,22 @@ public class ShowJobs {
       final double seconds = media.seconds(audio);
       final boolean painted = request.photos().isEmpty();
       error = painted ? NO_ART : NO_PHOTOS;
-      final int slides =
+      final Pictures pictures =
           painted
               ? paint(id, title, folder, song, request.about(), seconds, look)
-              : photos(id, title, folder, request.photos(), look);
+              : new Pictures(photos(id, title, folder, request.photos(), look), "", List.of());
+      final int slides = pictures.slides();
+      // What it was made from stays with it: asked for again, it needn't be typed again.
+      store.keep(
+          id,
+          new ShowAnswers(
+              request.title(),
+              song.map(Song::id).orElse(""),
+              request.source(),
+              request.about(),
+              request.photos().size(),
+              pictures.heard(),
+              pictures.scenes()));
       final Instant now = clock.instant();
       store.save(new Show(id, title, song.map(Song::id).orElse(""), seconds, slides, painted, now));
       jobs.put(id, new Job(id, Stage.DONE, title, slides, slides, null, now));
@@ -439,7 +480,7 @@ public class ShowJobs {
   }
 
   /** Painted slides: the song's cover first when it has one, then one picture per scene. */
-  private int paint(
+  private Pictures paint(
       final String id,
       final String title,
       final Path folder,
@@ -460,9 +501,11 @@ public class ShowJobs {
     // alone, or from its title.
     String text = song.map(Song::lyrics).orElse("");
     String wishes = song.isPresent() ? about : "";
+    String heard = "";
     if (song.isEmpty()) {
       jobs.put(id, new Job(id, Stage.WORDS, title, 0, 0, null, null));
-      text = heard(id, folder.resolve("audio.mp3"));
+      heard = heard(id, folder.resolve("audio.mp3"));
+      text = heard;
       if (text.isEmpty()) {
         text = about.isEmpty() ? NO_WORDS : about;
       } else {
@@ -495,7 +538,7 @@ public class ShowJobs {
       made++;
     }
     Files.deleteIfExists(png);
-    return made;
+    return new Pictures(made, heard, scenes);
   }
 
   /** The recording's words; empty when it has too few or can't be heard. */

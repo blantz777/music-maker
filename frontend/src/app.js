@@ -87,6 +87,14 @@ let run = 0
 let coverRun = 0
 // The songs as last listed: the list says which of them were reported.
 let listed = []
+// The song on the page, and the answers it was made from. Only its maker is told the answers
+// (GET /api/songs/<id>/answers); for anyone else `kept` stays null and the buttons that need
+// them stay away.
+let open = null
+let kept = null
+// Where a failure goes back to: the questions, or the page that sings the same lyrics again.
+let from = 'wizard'
+const MINE = ['btn-retake', 'btn-resing', 'btn-change']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -258,6 +266,7 @@ function turnTo(page) {
 // ── Making the song ──────────────────────────────────────────────────────────
 
 async function make() {
+  from = 'wizard'
   working({ stage: 'LYRICS' })
   try {
     const res = await fetch(api('api/songs'), {
@@ -316,8 +325,8 @@ function stopWorking() {
 
 function failed(message) {
   stopWorking()
-  panel('wizard')
-  render()
+  panel(from)
+  if (from === 'wizard') render()
   showError(message || 'Something went wrong. Please try again.')
 }
 
@@ -336,6 +345,84 @@ function showSong(job) {
   panel('song')
   loadEarlier()
   cover(job.id)
+  own(job)
+}
+
+/**
+ * Asks for the answers the song was made from. Its maker gets them, and with them the buttons
+ * that make it again; anyone else is refused, and sees none of the three.
+ */
+async function own(job) {
+  open = job
+  kept = null
+  for (const id of MINE) el(id).classList.add('hidden')
+  try {
+    const res = await fetch(api(`api/songs/${job.id}/answers`), { headers: maker() })
+    if (!res.ok) return
+    const answersOf = await res.json()
+    if (open !== job) return
+    kept = answersOf
+    for (const id of MINE) el(id).classList.remove('hidden')
+  } catch { /* without them the song is still there to play */ }
+}
+
+/**
+ * The wizard at `page`, filled with the open song's answers; an answer it never had keeps its
+ * default. Without them (a song still being made) the answers on the page stay.
+ */
+function again(page) {
+  if (kept) {
+    answers = { ...DEFAULTS, ...Object.fromEntries(Object.entries(kept).filter(([, v]) => v)) }
+    store(ANSWERS_KEY, answers)
+  }
+  wizard(page)
+}
+
+// ── The same lyrics, sung again ──────────────────────────────────────────────
+
+/** A list's options in a select, with `value` chosen; a style typed in is offered as it was typed. */
+function pick(id, list, value) {
+  const opts = options({ list })
+  if (value && !opts.some(o => o.id === value)) opts.unshift({ id: value, label: value })
+  el(id).innerHTML = opts.map(o =>
+    `<option value="${escHtml(o.id)}"${o.id === value ? ' selected' : ''}>${escHtml(o.label)}</option>`).join('')
+}
+
+function openResing() {
+  coverRun++
+  el('resing-title').value = open.title
+  el('resing-lyrics').value = open.lyrics
+  pick('resing-style', 'styles', kept.style)
+  pick('resing-voice', 'voices', kept.voice)
+  pick('resing-tempo', 'tempos', kept.tempo)
+  panel('resing')
+}
+
+/** Starts a take of the open song with the lyrics on the page: nothing is written, only sung. */
+async function resing(e) {
+  e.preventDefault()
+  from = 'resing'
+  const take = {
+    title: el('resing-title').value,
+    lyrics: el('resing-lyrics').value,
+    style: el('resing-style').value,
+    voice: el('resing-voice').value,
+    tempo: el('resing-tempo').value,
+  }
+  working({ stage: 'MUSIC', title: take.title, lyrics: take.lyrics })
+  try {
+    const res = await fetch(api(`api/songs/${open.id}/takes`), {
+      method: 'POST',
+      headers: await proved(maker({ 'Content-Type': 'application/json' })),
+      body: JSON.stringify(take),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error || 'That song couldn’t be sung again. Please try again.')
+    store(PENDING_KEY, body.id)
+    await poll(body.id)
+  } catch (err) {
+    failed(err.message)
+  }
 }
 
 /**
@@ -430,8 +517,14 @@ export async function start() {
   el('btn-back').addEventListener('click', back)
   el('answer').addEventListener('input', onInput)
   el('answer').addEventListener('click', onClick)
-  el('btn-retake').addEventListener('click', make)
-  el('btn-change').addEventListener('click', () => wizard(0))
+  open = null
+  kept = null
+  from = 'wizard'
+  el('btn-retake').addEventListener('click', () => again(STEPS.findIndex(s => s.id === 'style')))
+  el('btn-change').addEventListener('click', () => again(0))
+  el('btn-resing').addEventListener('click', openResing)
+  el('btn-resing-back').addEventListener('click', () => panel('song'))
+  el('resing-form').addEventListener('submit', resing)
   el('btn-new').addEventListener('click', startOver)
   for (const id of ['btn-lyrics-heart', 'btn-lyrics-spiral']) {
     el(id).addEventListener('click', () => lyricsPicture(el(id).dataset.kind))
