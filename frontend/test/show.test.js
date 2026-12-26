@@ -816,6 +816,14 @@ describe('sharing a slideshow', () => {
     expect(visible('show-share')).toBe(false)
   })
 
+  it('has a way back to the start above the slideshow too', async () => {
+    await openKept({ 'GET /api/shows/show-1': reply(SHOW) })
+    expect($('panel-show').firstElementChild.id).toBe('btn-show-top')
+    $('btn-show-top').click()
+    expect(visible('panel-show')).toBe(false)
+    expect(visible('panel-home')).toBe(true)
+  })
+
   it('opens straight on the slideshow from its link', async () => {
     window.history.pushState({}, '', '/?show=show-1')
     await boot({ 'GET /api/shows': reply(KEPT), 'GET /api/shows/show-1': reply(SHOW) })

@@ -6,7 +6,7 @@
 // this service's own /api. Slideshows are in show.js.
 
 import {
-  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
+  airplay, api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
   reportedMark, reporting, rest, row, setMakerName, showError, sleep, visiting,
 } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
@@ -513,6 +513,7 @@ export async function start() {
   listed = []
   el('maker-name').value = makerName()
   el('maker-name').addEventListener('input', e => setMakerName(e.target.value))
+  airplay(el('song-audio'), el('btn-song-airplay'))
   el('step-form').addEventListener('submit', next)
   el('btn-back').addEventListener('click', back)
   el('answer').addEventListener('input', onInput)
@@ -526,6 +527,11 @@ export async function start() {
   el('btn-resing-back').addEventListener('click', () => panel('song'))
   el('resing-form').addEventListener('submit', resing)
   el('btn-new').addEventListener('click', startOver)
+  // The way back above the song, there for everyone: the song stops, as it is no longer on the page.
+  el('btn-song-home').addEventListener('click', () => {
+    el('song-audio').pause()
+    home()
+  })
   for (const id of ['btn-lyrics-heart', 'btn-lyrics-spiral']) {
     el(id).addEventListener('click', () => lyricsPicture(el(id).dataset.kind))
   }

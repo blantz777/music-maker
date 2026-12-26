@@ -91,6 +91,16 @@ input.other { margin-top: 12px; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn-outline { background: none; color: var(--text); border-color: var(--border); }
 .action-row .btn { margin-left: 0; }
+/* The way back from a song or a slideshow, above it: there for everyone, also where nothing can be made. */
+.back-link {
+  display: block; background: none; border: 0; padding: 0; margin: 0 0 14px; font: inherit; font-size: 15px;
+  color: var(--accent-dark); text-decoration: underline; cursor: pointer;
+}
+/* Opens Safari's list of AirPlay devices; hidden where there are none */
+.airplay {
+  display: block; background: none; border: 0; padding: 0; margin: 8px 0 0; font: inherit; font-size: 14px;
+  color: var(--accent-dark); text-decoration: underline; cursor: pointer;
+}
 .btn-link { display: inline-block; color: var(--accent-dark); font-size: 14px; margin: 10px 0 4px; }
 
 /* ── Messages ── */

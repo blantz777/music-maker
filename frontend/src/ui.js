@@ -24,6 +24,17 @@ export function escHtml(s) {
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+/**
+ * A button of our own that opens Safari's list of AirPlay devices for a player. The icon in
+ * Safari's own controls opens nothing on this page, so the page asks for the list itself. The
+ * button shows only while Safari says a device is there; no other browser ever says so.
+ */
+export function airplay(player, button) {
+  player.addEventListener('webkitplaybacktargetavailabilitychanged', e =>
+    button.classList.toggle('hidden', e.availability !== 'available'))
+  button.addEventListener('click', () => player.webkitShowPlaybackTargetPicker())
+}
+
 /** "1:05" for 65 seconds. */
 export function clock(seconds) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`

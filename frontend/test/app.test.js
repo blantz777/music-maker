@@ -38,6 +38,29 @@ describe('helpers', () => {
   })
 })
 
+describe('AirPlay', () => {
+  // Safari tells a player whether a device is there; jsdom, like other browsers, never does.
+  const says = (id, availability) =>
+    $(id).dispatchEvent(Object.assign(new Event('webkitplaybacktargetavailabilitychanged'), { availability }))
+
+  it.each([
+    ['song-audio', 'btn-song-airplay'],
+    ['show-player', 'btn-show-airplay'],
+  ])('offers %s on another device only while Safari says one is there', async (player, button) => {
+    await boot()
+    expect($(player).getAttribute('x-webkit-airplay')).toBe('allow')
+    expect($(button).previousElementSibling.id).toBe(player)
+    expect(visible(button)).toBe(false)
+    says(player, 'available')
+    expect(visible(button)).toBe(true)
+    $(player).webkitShowPlaybackTargetPicker = vi.fn()
+    $(button).click()
+    expect($(player).webkitShowPlaybackTargetPicker).toHaveBeenCalledTimes(1)
+    says(player, 'not-available')
+    expect(visible(button)).toBe(false)
+  })
+})
+
 describe('the questions', () => {
   it('starts on the landing page, which offers a song or a slideshow', async () => {
     await boot()
@@ -598,6 +621,17 @@ describe('earlier songs', () => {
     await flush()
     expect(visible('panel-song')).toBe(true)
     expect(text('song-title')).toBe('Dana’s Day')
+  })
+
+  it('has a way back to the start above the song, which stops it', async () => {
+    await boot({ 'GET /api/songs': reply(LIST), 'GET /api/songs/song-1': reply(DONE) })
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    expect($('panel-song').firstElementChild.id).toBe('btn-song-home')
+    $('btn-song-home').click()
+    expect($('song-audio').pause).toHaveBeenCalledTimes(1)
+    expect(visible('panel-song')).toBe(false)
+    expect(visible('panel-home')).toBe(true)
   })
 
   it('deletes one after asking, and takes the question back on a press elsewhere', async () => {
