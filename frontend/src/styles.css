@@ -96,11 +96,6 @@ input.other { margin-top: 12px; }
   display: block; background: none; border: 0; padding: 0; margin: 0 0 14px; font: inherit; font-size: 15px;
   color: var(--accent-dark); text-decoration: underline; cursor: pointer;
 }
-/* Opens Safari's list of AirPlay devices; hidden where there are none */
-.airplay {
-  display: block; background: none; border: 0; padding: 0; margin: 8px 0 0; font: inherit; font-size: 14px;
-  color: var(--accent-dark); text-decoration: underline; cursor: pointer;
-}
 .btn-link { display: inline-block; color: var(--accent-dark); font-size: 14px; margin: 10px 0 4px; }
 
 /* ── Messages ── */
@@ -122,6 +117,8 @@ input.other { margin-top: 12px; }
 }
 .song-title { font-family: 'Newsreader', serif; font-size: 26px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 14px; }
 audio { width: 100%; }
+/* A song's or a slideshow's player: a video element with no picture, so only as tall as its controls */
+.player { display: block; width: 100%; height: 48px; background: #1c1c1e; border-radius: 24px; }
 .lyrics {
   white-space: pre-wrap; font-family: inherit; font-size: 15px; line-height: 1.6;
   color: var(--text); margin-top: 12px;

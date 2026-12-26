@@ -38,26 +38,13 @@ describe('helpers', () => {
   })
 })
 
-describe('AirPlay', () => {
-  // Safari tells a player whether a device is there; jsdom, like other browsers, never does.
-  const says = (id, availability) =>
-    $(id).dispatchEvent(Object.assign(new Event('webkitplaybacktargetavailabilitychanged'), { availability }))
-
-  it.each([
-    ['song-audio', 'btn-song-airplay'],
-    ['show-player', 'btn-show-airplay'],
-  ])('offers %s on another device only while Safari says one is there', async (player, button) => {
+describe('the players', () => {
+  // Safari's AirPlay icon opens its list of devices on a video element, and nothing on an audio one.
+  it.each(['song-audio', 'show-player'])('%s is a video element, played in the page', async player => {
     await boot()
+    expect($(player).tagName).toBe('VIDEO')
+    expect($(player).hasAttribute('playsinline')).toBe(true)
     expect($(player).getAttribute('x-webkit-airplay')).toBe('allow')
-    expect($(button).previousElementSibling.id).toBe(player)
-    expect(visible(button)).toBe(false)
-    says(player, 'available')
-    expect(visible(button)).toBe(true)
-    $(player).webkitShowPlaybackTargetPicker = vi.fn()
-    $(button).click()
-    expect($(player).webkitShowPlaybackTargetPicker).toHaveBeenCalledTimes(1)
-    says(player, 'not-available')
-    expect(visible(button)).toBe(false)
   })
 })
 

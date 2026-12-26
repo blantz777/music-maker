@@ -167,8 +167,8 @@
           on this page or come back to it.
         </span>
       </div>
-      <audio id="song-audio" controls preload="metadata" x-webkit-airplay="allow"></audio>
-      <button type="button" class="airplay hidden" id="btn-song-airplay">Play on another device (AirPlay)</button>
+      <!-- A video element though it plays sound alone: Safari's AirPlay icon opens nothing on an audio element -->
+      <video id="song-audio" class="player" controls playsinline preload="metadata" x-webkit-airplay="allow"></video>
       <a class="btn-link" id="song-download" download>Download the MP3</a>
       <pre class="lyrics" id="song-lyrics"></pre>
     </div>
@@ -284,8 +284,7 @@
         <img id="show-layer-0" alt="" />
         <img id="show-layer-1" alt="" />
       </div>
-      <audio id="show-player" controls preload="metadata" x-webkit-airplay="allow"></audio>
-      <button type="button" class="airplay hidden" id="btn-show-airplay">Play on another device (AirPlay)</button>
+      <video id="show-player" class="player" controls playsinline preload="metadata" x-webkit-airplay="allow"></video>
       <div class="hint" id="show-video-note"></div>
       <a class="btn-link hidden" id="show-video-link" download>Download the video (MP4)</a>
     </div>

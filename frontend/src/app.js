@@ -6,7 +6,7 @@
 // this service's own /api. Slideshows are in show.js.
 
 import {
-  airplay, api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
+  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
   reportedMark, reporting, rest, row, setMakerName, showError, sleep, visiting,
 } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
@@ -513,7 +513,6 @@ export async function start() {
   listed = []
   el('maker-name').value = makerName()
   el('maker-name').addEventListener('input', e => setMakerName(e.target.value))
-  airplay(el('song-audio'), el('btn-song-airplay'))
   el('step-form').addEventListener('submit', next)
   el('btn-back').addEventListener('click', back)
   el('answer').addEventListener('input', onInput)

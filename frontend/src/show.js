@@ -6,7 +6,7 @@
 // server lays the pictures over the audio (the timeline); the page and the MP4 both follow it.
 
 import {
-  airplay, api, busy, by, deleting, el, escHtml, maker, panel, proved, renaming, reportRow, reportedMark, reporting, rest, row,
+  api, busy, by, deleting, el, escHtml, maker, panel, proved, renaming, reportRow, reportedMark, reporting, rest, row,
   sleep,
 } from './ui.js'
 
@@ -487,7 +487,6 @@ export async function startShows(given) {
     hooks.gift({ id: songId, title, showId: id })
   })
   const player = el('show-player')
-  airplay(player, el('btn-show-airplay'))
   player.addEventListener('play', animate)
   for (const stop of ['pause', 'ended']) player.addEventListener(stop, still)
   for (const moved of ['timeupdate', 'seeked']) player.addEventListener(moved, render)
