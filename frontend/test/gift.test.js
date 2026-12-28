@@ -175,6 +175,7 @@ describe('opening a gift', () => {
     expect(visible('panel-gift')).toBe(true)
     expect(visible('panel-wizard')).toBe(false)
     expect(text('gift-to')).toBe('Dana')
+    expect(text('gift-kicker')).toBe('A song for')
     expect(text('gift-from-line')).toBe('from Brian')
     expect(text('gift-note-text')).toBe('Happy birthday!')
     expect(visible('gift-gone')).toBe(false)
@@ -194,6 +195,31 @@ describe('opening a gift', () => {
     expect($('lyrics-picture-download').getAttribute('href')).toBe('/api/songs/song-1/lyrics/heart')
     $('btn-lyrics-spiral').click()
     expect($('lyrics-picture').getAttribute('src')).toBe('/api/songs/song-1/lyrics/spiral')
+  })
+
+  it('shows an instrumental by its title, since it is for nobody by name', async () => {
+    const TUNE = { ...GIFT, to: '', from: '', title: 'Morning on the Lake', instrumental: 'true' }
+    await open(reply(TUNE), { 'GET /api/songs/song-1': reply({ ...SONG, title: 'Morning on the Lake', lyrics: '' }) })
+    expect(text('gift-to')).toBe('Morning on the Lake')
+    expect(text('gift-kicker')).toBe('Music for you')
+    expect(text('gift-from-line')).toBe('')
+    expect(document.title).toBe('Morning on the Lake')
+    $('btn-gift-open').click()
+    await flush()
+    expect(text('gift-banner-for')).toBe('Morning on the Lake')
+    // No lyrics, so no heart of them.
+    expect(visible('lyrics-card')).toBe(false)
+    expect(visible('song-lyrics')).toBe(false)
+  })
+
+  it('says who an instrumental is from, and brings no lyrics picture to its slideshow', async () => {
+    await open(reply({ ...GIFT, to: '', title: 'Morning on the Lake', instrumental: 'true', showId: 'show-1' }))
+    expect(text('gift-from-line')).toBe('from Brian')
+    $('btn-gift-open').click()
+    await flush()
+    expect(visible('panel-show')).toBe(true)
+    expect(text('gift-banner-for')).toBe('Morning on the Lake, from Brian')
+    expect(visible('lyrics-card')).toBe(false)
   })
 
   it('plays the slideshow when the gift has one, and hides an empty note', async () => {

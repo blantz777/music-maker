@@ -42,8 +42,8 @@
       <div class="hero-kicker">Music Maker</div>
       <h1 class="hero-title">Make something for someone</h1>
       <p class="hero-sub">
-        A song written about them, or a slideshow set to music. Answer a few questions and it is
-        ready in minutes.
+        A song written about them, a piece of music without words, or a slideshow set to music.
+        Answer a few questions and it is ready in minutes.
       </p>
     </div>
     <div class="makes">
@@ -60,6 +60,18 @@
         </span>
         <span class="make-title">Create a song</span>
         <span class="make-text">Their name, the occasion, a few stories. We write the lyrics and sing it.</span>
+        <span class="make-go">Start the questions →</span>
+      </button>
+      <button type="button" class="make make-tune" id="btn-home-tune">
+        <span class="make-art">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <rect x="18" y="34" width="84" height="56" rx="6" class="keys" />
+            <path class="key-lines" d="M32 34 v56 M46 34 v56 M60 34 v56 M74 34 v56 M88 34 v56" />
+            <path class="key-black" d="M28 34 h8 v32 h-8 z M42 34 h8 v32 h-8 z M70 34 h8 v32 h-8 z M84 34 h8 v32 h-8 z" />
+          </svg>
+        </span>
+        <span class="make-title">Create an instrumental</span>
+        <span class="make-text">Music without words: a title, a feeling and a style. We play it.</span>
         <span class="make-go">Start the questions →</span>
       </button>
       <button type="button" class="make make-show" id="btn-any-audio">
@@ -347,7 +359,7 @@
   <!-- ── A gift, as the person it is for first sees it ── -->
   <div id="panel-gift" class="hidden">
     <div class="card gift-card" id="gift-card">
-      <div class="gift-kicker">A song for</div>
+      <div class="gift-kicker" id="gift-kicker">A song for</div>
       <div class="gift-name" id="gift-to"></div>
       <div class="gift-from" id="gift-from-line"></div>
       <div class="gift-note" id="gift-note-text"></div>

@@ -38,6 +38,9 @@ import org.jspecify.annotations.Nullable;
  * @param cover what the song's cover should show; empty leaves it to Music Maker
  * @param teasing a {@link Catalog.Teasing} id: how much the song teases its recipient
  * @param avoid what the song must leave out
+ * @param kind {@link #INSTRUMENTAL} for music without words; anything else is a song that is sung
+ * @param title an instrumental's title, which its maker gives it; a song's comes with its lyrics
+ * @param feeling what an instrumental should convey, in the maker's words
  */
 public record SongRequest(
     String to,
@@ -56,7 +59,13 @@ public record SongRequest(
     String facts,
     String cover,
     String teasing,
-    String avoid) {
+    String avoid,
+    String kind,
+    String title,
+    String feeling) {
+
+  /** The {@code kind} of music without words: no lyrics are written and nobody sings. */
+  public static final String INSTRUMENTAL = "instrumental";
 
   /** Longest name kept. */
   static final int NAME_MAX = 40;
@@ -88,6 +97,142 @@ public record SongRequest(
     cover = clean(cover, LONG_MAX);
     teasing = clean(teasing, NAME_MAX).toLowerCase(Locale.ROOT);
     avoid = clean(avoid, LONG_MAX);
+    kind = INSTRUMENTAL.equals(clean(kind, NAME_MAX).toLowerCase(Locale.ROOT)) ? INSTRUMENTAL : "";
+    title = clean(title, ShowController.TITLE_MAX);
+    feeling = clean(feeling, SHORT_MAX);
+    // Each kind keeps only its own answers: the page sends whatever was typed on either path.
+    if (kind.isEmpty()) {
+      title = "";
+      feeling = "";
+    } else {
+      to = "";
+      from = "";
+      toSoundsLike = "";
+      fromSoundsLike = "";
+      occasion = "";
+      relationship = "";
+      voice = "";
+      tone = "";
+      howMet = "";
+      thinkOf = "";
+      facts = "";
+      teasing = "";
+      avoid = "";
+    }
+  }
+
+  /**
+   * The answers of a song that is sung.
+   *
+   * @param to the first name of the person the song is for
+   * @param from the first name of the person giving it
+   * @param toSoundsLike how {@code to} is said
+   * @param fromSoundsLike how {@code from} is said
+   * @param occasion the reason for the song
+   * @param relationship what {@code to} is to {@code from}
+   * @param style a {@link Catalog.Style} id, or a style typed in
+   * @param voice a {@link Catalog.Voice} id
+   * @param tone a {@link Catalog.Tone} id
+   * @param tempo a {@link Catalog.Tempo} id
+   * @param length a {@link Catalog.Length} id
+   * @param howMet how the two met
+   * @param thinkOf what {@code from} thinks of when thinking of {@code to}
+   * @param facts anything else worth a line
+   * @param cover what the song's cover should show
+   * @param teasing a {@link Catalog.Teasing} id
+   * @param avoid what the song must leave out
+   */
+  // The wizard's answers, one parameter each.
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public SongRequest(
+      final String to,
+      final String from,
+      final String toSoundsLike,
+      final String fromSoundsLike,
+      final String occasion,
+      final String relationship,
+      final String style,
+      final String voice,
+      final String tone,
+      final String tempo,
+      final String length,
+      final String howMet,
+      final String thinkOf,
+      final String facts,
+      final String cover,
+      final String teasing,
+      final String avoid) {
+    this(
+        to,
+        from,
+        toSoundsLike,
+        fromSoundsLike,
+        occasion,
+        relationship,
+        style,
+        voice,
+        tone,
+        tempo,
+        length,
+        howMet,
+        thinkOf,
+        facts,
+        cover,
+        teasing,
+        avoid,
+        "",
+        "",
+        "");
+  }
+
+  /**
+   * An instrumental's answers.
+   *
+   * @param title what the piece is called
+   * @param feeling what it should convey
+   * @param cover what its cover should show; empty leaves it to Music Maker
+   * @param style a {@link Catalog.Style} id, or a style typed in
+   * @param tempo a {@link Catalog.Tempo} id
+   * @param length a {@link Catalog.Length} id
+   * @return the answers
+   */
+  public static SongRequest instrumental(
+      final String title,
+      final String feeling,
+      final String cover,
+      final String style,
+      final String tempo,
+      final String length) {
+    return new SongRequest(
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        style,
+        "",
+        "",
+        tempo,
+        length,
+        "",
+        "",
+        "",
+        cover,
+        "",
+        "",
+        INSTRUMENTAL,
+        title,
+        feeling);
+  }
+
+  /**
+   * Whether this is music without words.
+   *
+   * @return true for an instrumental
+   */
+  public boolean instrumental() {
+    return INSTRUMENTAL.equals(kind);
   }
 
   /**
@@ -96,6 +241,10 @@ public record SongRequest(
    * @return a sentence for the page, or {@code null} when the song can be made
    */
   public @Nullable String problem() {
+    if (instrumental()) {
+      if (title.isEmpty()) return "Please give the piece a title.";
+      return feeling.isEmpty() ? "Please say what feeling the music should convey." : null;
+    }
     if (to.isEmpty()) return "Please say who the song is for.";
     if (from.isEmpty()) return "Please say who the song is from.";
     return null;
@@ -130,7 +279,10 @@ public record SongRequest(
         facts,
         cover,
         teasing,
-        avoid);
+        avoid,
+        kind,
+        title,
+        feeling);
   }
 
   private static String or(final @Nullable String given, final String kept) {

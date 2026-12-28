@@ -190,7 +190,12 @@ public class SongJobs {
     final Instant cutoff = clock.instant().minus(RETENTION);
     jobs.values().removeIf(j -> j.finishedAt() != null && j.finishedAt().isBefore(cutoff));
     final String id = UUID.randomUUID().toString();
-    jobs.put(id, new Job(id, Stage.LYRICS, null, null, null, null));
+    // An instrumental has no lyrics to wait for: it is played at once.
+    jobs.put(
+        id,
+        request.instrumental()
+            ? new Job(id, Stage.MUSIC, request.title(), "", null, null)
+            : new Job(id, Stage.LYRICS, null, null, null, null));
     executor.execute(() -> make(id, request, look, given));
     return id;
   }
@@ -232,21 +237,29 @@ public class SongJobs {
       final SongRequest request,
       final @Nullable Safety look,
       final @Nullable Lyrics given) {
-    Lyrics lyrics = new Lyrics("", "");
+    final boolean wordless = request.instrumental();
+    Lyrics lyrics = new Lyrics(wordless ? request.title() : "", "");
     Stage stage = Stage.LYRICS;
     try {
-      final Lyrics written = given != null ? given : writer.write(request);
-      // Refused lyrics are shown to nobody, their maker included.
-      if (look != null) look.lyrics(written.title(), written.text());
-      lyrics = written;
+      if (wordless) {
+        // Nothing is written or read: its title and feeling were read when they were typed.
+        if (given != null) lyrics = new Lyrics(given.title(), "");
+      } else {
+        final Lyrics written = given != null ? given : writer.write(request);
+        // Refused lyrics are shown to nobody, their maker included.
+        if (look != null) look.lyrics(written.title(), written.text());
+        lyrics = written;
+      }
       stage = Stage.MUSIC;
       jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null));
       final String style = SongSound.style(request);
       final byte[] mp3 =
           music.compose(
               style,
-              SongSound.sung(lyrics.text(), request),
-              SongSound.seconds(lyrics.text()),
+              wordless ? SongSound.INSTRUMENTAL : SongSound.sung(lyrics.text(), request),
+              wordless
+                  ? Catalog.length(request.length()).seconds()
+                  : SongSound.seconds(lyrics.text()),
               Catalog.tempo(request.tempo()).bpm());
       final Instant now = clock.instant();
       final Song song = new Song(id, lyrics.title(), lyrics.text(), style, request, now);

@@ -158,6 +158,7 @@ class GiftControllerTest {
             Map.entry("title", "Dana's Day"),
             Map.entry("songId", SONG),
             Map.entry("showId", SHOW));
+    assertThat(res.getBody()).doesNotContainKey("instrumental");
     // A slideshow that is no longer kept leaves the song alone.
     when(shows.find(SHOW)).thenReturn(Optional.empty());
     assertThat(controller.gift(GIFT).getBody()).containsEntry("showId", "");
@@ -296,5 +297,25 @@ class GiftControllerTest {
     assertThat(controller.gift(GIFT).getBody()).doesNotContainKey("reported").hasSize(7);
     safety.report(GIFT, "");
     assertThat(controller.gift(GIFT).getBody()).containsEntry("reported", "true").hasSize(8);
+  }
+
+  @Test
+  void theGiftPageOfAnInstrumentalSaysSoAndNamesNobody() {
+    when(songs.find(SONG))
+        .thenReturn(
+            Optional.of(
+                new Song(
+                    SONG,
+                    "Morning",
+                    "",
+                    "pop",
+                    SongRequest.instrumental("Morning", "Joyful", "", "pop", "", ""),
+                    NOW)));
+    when(gifts.find(GIFT)).thenReturn(Optional.of(new Gift(GIFT, SONG, "", "", "Hi", NOW)));
+    assertThat(controller.gift(GIFT).getBody())
+        .containsEntry("instrumental", "true")
+        .containsEntry("to", "")
+        .containsEntry("from", "")
+        .containsEntry("title", "Morning");
   }
 }

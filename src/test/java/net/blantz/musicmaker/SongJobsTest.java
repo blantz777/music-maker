@@ -352,4 +352,79 @@ class SongJobsTest {
     verify(music, org.mockito.Mockito.times(1))
         .compose(anyString(), anyString(), anyInt(), anyInt());
   }
+
+  @Test
+  void anInstrumentalIsPlayedWithoutLyricsForAsLongAsItsLengthSays() throws Exception {
+    final SongRequest tune =
+        SongRequest.instrumental(
+            "Morning on the Lake", "Calm and Peaceful", "", "swing", "slow", "medium");
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+
+    final String id = jobs.submit(tune);
+
+    org.mockito.Mockito.verifyNoInteractions(writer);
+    verify(music).compose(SongSound.style(tune), SongSound.INSTRUMENTAL, 120, 72);
+    final Song kept = new Song(id, "Morning on the Lake", "", SongSound.style(tune), tune, NOW);
+    verify(store).save(org.mockito.ArgumentMatchers.eq(kept), any());
+    verify(covers).start(kept);
+    assertThat(jobs.get(id))
+        .contains(new SongJobs.Job(id, SongJobs.Stage.DONE, "Morning on the Lake", "", null, NOW));
+  }
+
+  @Test
+  void anInstrumentalStartsAtTheMusicAndASongAtItsLyrics() {
+    final SongJobs waiting =
+        new SongJobs(
+            writer, music, store, covers, mock(java.util.concurrent.ExecutorService.class), clock);
+    final String tune =
+        waiting.submit(
+            SongRequest.instrumental(
+                "Morning on the Lake", "Calm and Peaceful", "", "swing", "slow", "medium"));
+    assertThat(waiting.get(tune))
+        .contains(
+            new SongJobs.Job(tune, SongJobs.Stage.MUSIC, "Morning on the Lake", "", null, null));
+    final String sung = waiting.submit(Songs.dana());
+    assertThat(waiting.get(sung))
+        .contains(new SongJobs.Job(sung, SongJobs.Stage.LYRICS, null, null, null, null));
+  }
+
+  @Test
+  void anotherTakeOfAnInstrumentalMayHaveANewTitleAndStillNoLyrics() throws Exception {
+    final SongRequest tune =
+        SongRequest.instrumental(
+            "Morning on the Lake", "Calm and Peaceful", "", "swing", "slow", "medium");
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    final String id = jobs.submit(tune, false, new Lyrics("Evening", "words nobody sings"));
+    verify(music).compose(SongSound.style(tune), SongSound.INSTRUMENTAL, 120, 72);
+    assertThat(jobs.get(id))
+        .contains(new SongJobs.Job(id, SongJobs.Stage.DONE, "Evening", "", null, NOW));
+  }
+
+  @Test
+  void anInstrumentalThatCantBePlayedKeepsItsTitleAndIsExplained() throws Exception {
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt()))
+        .thenThrow(new IOException("music error"));
+    final String id =
+        jobs.submit(
+            SongRequest.instrumental(
+                "Morning on the Lake", "Calm and Peaceful", "", "swing", "slow", "medium"));
+    assertThat(jobs.get(id))
+        .contains(
+            new SongJobs.Job(
+                id, SongJobs.Stage.ERROR, "Morning on the Lake", "", SongJobs.NO_MUSIC, NOW));
+  }
+
+  @Test
+  void aVisitorsInstrumentalHasNoLyricsToReadAndItsCoverIsLookedAt() throws Exception {
+    final Safety look = mock(Safety.class);
+    final SongJobs checking =
+        new SongJobs(writer, music, store, covers, look, new DirectExecutorService(), clock);
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    checking.submit(
+        SongRequest.instrumental(
+            "Morning on the Lake", "Calm and Peaceful", "", "swing", "slow", "medium"),
+        true);
+    org.mockito.Mockito.verifyNoInteractions(look);
+    verify(covers).start(any(Song.class), org.mockito.ArgumentMatchers.eq(true));
+  }
 }

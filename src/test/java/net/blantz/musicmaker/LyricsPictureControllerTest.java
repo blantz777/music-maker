@@ -97,4 +97,19 @@ class LyricsPictureControllerTest {
     when(makers.admin()).thenReturn(true);
     assertThat(controller.picture("s1", "heart").getStatusCode().value()).isEqualTo(200);
   }
+
+  @Test
+  void anInstrumentalHasNoLyricsToDraw() throws IOException {
+    when(store.find("tune"))
+        .thenReturn(
+            Optional.of(
+                new Song(
+                    "tune",
+                    "Morning",
+                    " ",
+                    "pop",
+                    SongRequest.instrumental("Morning", "Joyful", "", "pop", "", ""),
+                    Instant.parse("2026-12-28T10:00:00Z"))));
+    assertThat(controller.picture("tune", "heart").getStatusCode().value()).isEqualTo(404);
+  }
 }

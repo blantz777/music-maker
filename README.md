@@ -6,9 +6,9 @@ A page that asks a few questions about someone (who the song is for and from, th
 you met, what you think of when you think of them, a music style) and makes them a song. One
 question per page, then one press: the lyrics are written, the song is sung, and the page plays it.
 
-The page opens on a landing page: "Create a song" starts the questions, "Create a slideshow"
-starts the slideshow's, and below them everyone's songs and slideshows are listed, with who made
-each.
+The page opens on a landing page: "Create a song" starts the questions, "Create an instrumental"
+a shorter set, "Create a slideshow" starts the slideshow's, and below them everyone's songs and
+slideshows are listed, with who made each.
 
 **Try it: [www.blantz.net/demo/music](https://www.blantz.net/demo/music/)** (how it is served there
 is under "Under a path of another site" and "Open for demonstrations").
@@ -24,6 +24,27 @@ browser ── GET /api/songs/<id> every 3 s ──► stage LYRICS → MUSIC �
 The music step goes through the router, as text to speech does: ACE-Step runs on the 64 GB Studio
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
 and loads it again afterwards (`Ai-router/documentation/reference/media.md`, "Song generation").
+
+## An instrumental
+
+Music without words (music-maker#6): six questions, none about people. Its title, the feeling it
+should convey (one from a list, or typed), how the cover should look, then the style, tempo and
+length pages a song has. The answers carry `kind: "instrumental"` (`SongRequest`), and each kind
+keeps only its own answers.
+
+- No lyrics are written. The music model is given `[Instrumental]` in place of lyrics, which is
+  how ACE-Step is told nobody sings, so the router's `/v1/audio/music` is unchanged. The tags are
+  the style's without its singer, the feeling, the tempo and "instrumental, no vocals"
+  (`SongSound.style`).
+- Its length is the length page's answer alone (`Catalog.Length.seconds`: 60, 120 or 180); a
+  song's follows from its lyrics.
+- The job starts at `MUSIC`, and the kept song has empty lyrics: that is how the page knows to
+  leave out the lyrics, the lyrics picture (404 for one) and "Same lyrics, new music". "Another
+  take" and "Change my answers" open the instrumental's own questions.
+- The cover is painted from the cover answer with the feeling as its mood.
+- A painted slideshow has no lyrics to follow, so its pictures are planned from the feeling, the
+  style and the cover answer, with what the maker asks for (`ShowJobs.words`).
+- A gift page shows the title where a song's shows who it is for.
 
 ## Making a song again
 

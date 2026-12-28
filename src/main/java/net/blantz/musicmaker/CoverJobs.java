@@ -19,6 +19,7 @@ import jakarta.annotation.PreDestroy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -52,6 +53,9 @@ public class CoverJobs {
 
   /** What the cover shows when the wizard's cover page was left empty. */
   static final String PLAIN = "A warm, inviting painted scene that suits the song, with no people";
+
+  /** What an instrumental's cover shows when the wizard's cover page was left empty. */
+  static final String WORDLESS = "A painted landscape that suits a piece of music, with no people";
 
   private static final Logger log = LoggerFactory.getLogger(CoverJobs.class);
 
@@ -132,7 +136,15 @@ public class CoverJobs {
 
   /** What the picture model is asked for: the scene, and the title lettered on it. */
   static String prompt(final Song song) {
-    final String shows = song.request().cover().isEmpty() ? PLAIN : song.request().cover();
+    final SongRequest asked = song.request();
+    String shows = asked.cover().isEmpty() ? PLAIN : asked.cover();
+    // An instrumental's cover has no lyrics behind it: the feeling asked for sets its mood.
+    if (asked.instrumental()) {
+      shows =
+          (asked.cover().isEmpty() ? WORDLESS : asked.cover())
+              + ". The mood is "
+              + asked.feeling().toLowerCase(Locale.ROOT);
+    }
     return "Album cover art, square. "
         + shows
         + ". The title \""

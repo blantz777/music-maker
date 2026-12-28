@@ -108,4 +108,20 @@ class SongSoundTest {
     assertThat(SongSound.seconds(verse)).isEqualTo(10 + 32 + 4);
     assertThat(SongSound.seconds(verse.repeat(10))).isEqualTo(SongSound.MAX_SECONDS);
   }
+
+  @Test
+  void anInstrumentalsTagsAreItsStyleWithoutASingerItsFeelingAndTempo() {
+    assertThat(
+            SongSound.style(
+                SongRequest.instrumental("T", "Calm and Peaceful", "", "swing", "slow", "")))
+        .isEqualTo(
+            "swing jazz, big band, brass section, walking bass, calm and peaceful, slow tempo,"
+                + " gentle, instrumental, no vocals");
+    // A style typed in is used as it is, and an empty tempo is left out.
+    assertThat(SongSound.style(SongRequest.instrumental("T", "Joyful", "", "sea shanty", "", "")))
+        .isEqualTo("sea shanty, joyful, instrumental, no vocals");
+    // No style at all leaves the feeling.
+    assertThat(SongSound.style(SongRequest.instrumental("T", "Joyful", "", "", "", "")))
+        .isEqualTo("joyful, instrumental, no vocals");
+  }
 }

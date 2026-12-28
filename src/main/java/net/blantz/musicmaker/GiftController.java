@@ -181,6 +181,8 @@ public class GiftController {
     final Map<String, String> view = new LinkedHashMap<>();
     view.put("id", id);
     view.put("to", song.get().request().to());
+    // An instrumental is for nobody by name, and has no lyrics for the page to draw.
+    if (song.get().request().instrumental()) view.put("instrumental", "true");
     view.put("from", gift.get().from());
     view.put("note", gift.get().note());
     view.put("title", song.get().title());

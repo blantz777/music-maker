@@ -895,4 +895,37 @@ class ShowJobsTest {
     assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.ERROR);
     assertThat(store.answers(id)).isEmpty();
   }
+
+  @Test
+  void anInstrumentalsPicturesArePlannedFromWhatWasAskedOfTheMusic() {
+    final Song sung = new Song(SONG, "Dana's Day", "[Verse 1]\nOh Dana", "pop", Songs.dana(), NOW);
+    assertThat(ShowJobs.words(sung)).isEqualTo("[Verse 1]\nOh Dana");
+    final Song tune =
+        new Song(
+            SONG,
+            "Morning",
+            "",
+            "s",
+            SongRequest.instrumental(
+                "Morning", "Calm and Peaceful", "A red kayak", "ballad", "", ""),
+            NOW);
+    assertThat(ShowJobs.words(tune))
+        .startsWith("An instrumental piece without words, so there is no story to follow:")
+        .endsWith(
+            "changing gently from first to last."
+                + "\nThe feeling it conveys: calm and peaceful"
+                + "\nThe music: piano ballad"
+                + "\nIts cover shows: A red kayak");
+    // A style typed in is named as typed, and no cover asked for is none to speak of.
+    final Song typed =
+        new Song(
+            SONG,
+            "Morning",
+            "",
+            "s",
+            SongRequest.instrumental("Morning", "Joyful", "", "Sea Shanty", "", ""),
+            NOW);
+    assertThat(ShowJobs.words(typed))
+        .endsWith("\nThe feeling it conveys: joyful\nThe music: sea shanty");
+  }
 }

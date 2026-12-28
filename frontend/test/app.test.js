@@ -1136,3 +1136,160 @@ describe('reporting a song', () => {
     expect(text('error-box')).toBe('⚠ That couldn’t be renamed. Please try again.')
   })
 })
+
+describe('an instrumental', () => {
+  const TUNE = { id: 'tune-1', stage: 'DONE', title: 'Morning on the Lake', lyrics: '' }
+  const KEPT = { kind: 'instrumental', title: 'Morning on the Lake', feeling: 'Joyful', style: 'pop', tempo: 'slow', length: 'full' }
+  const MADE = {
+    'POST /api/songs': reply({ id: 'tune-1' }),
+    'GET /api/songs/tune-1': [reply({ id: 'tune-1', stage: 'MUSIC', title: 'Morning on the Lake', lyrics: '' }), reply(TUNE)],
+    'GET /api/songs/tune-1/answers': reply(KEPT),
+  }
+  /** Answers the six questions up to the last page. */
+  const answer = () => {
+    $('btn-home-tune').click()
+    type('input', 'Morning on the Lake')
+    next()
+    pick('Joyful')
+    next()
+    next()
+    pick('Pop')
+    next()
+    next()
+  }
+
+  it('asks its own short set of questions, none about people', async () => {
+    const { app } = await boot()
+    $('btn-home-tune').click()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(app.TUNE_STEPS.map(s => s.id)).toEqual(['title', 'feeling', 'cover', 'style', 'tempo', 'length'])
+    expect(text('question')).toBe('What is the piece called?')
+    expect(text('step-count')).toBe('Question 1 of 6')
+    expect($('input').maxLength).toBe(80)
+    expect($('btn-next').disabled).toBe(true)
+    type('input', 'Morning on the Lake')
+    next()
+    expect(text('question')).toBe('What feeling should the music convey?')
+    expect([...document.querySelectorAll('#answer .choice')].map(b => b.textContent)).toEqual(CHOICES.feelings)
+    expect($('btn-next').disabled).toBe(true)
+    type('input', 'like the first snow')
+    expect($('btn-next').disabled).toBe(false)
+    next()
+    expect(text('question')).toBe('How should the cover look?')
+    next()
+    expect(text('question')).toBe('What style of music?')
+    pick('Pop')
+    next()
+    expect(text('question')).toBe('How fast?')
+    next()
+    expect(text('question')).toBe('How long?')
+    expect(text('btn-next')).toBe('🎹 Make my music')
+    $('btn-back').click()
+    expect(text('btn-next')).toBe('Next')
+  })
+
+  it('is made without lyrics: played, not written or sung', async () => {
+    const { app, fetchMock } = await boot(MADE)
+    answer()
+    next()
+    expect(text('working-title')).toBe('Playing your music…')
+    await flush()
+    expect(text('working-title')).toBe('Playing your music…')
+    expect(text('working-song-title')).toBe('Morning on the Lake')
+    expect(visible('working-lyrics-card')).toBe(false)
+    const sent = JSON.parse(calls(fetchMock, 'POST', '/api/songs')[0][1].body)
+    expect(sent).toMatchObject({ kind: 'instrumental', title: 'Morning on the Lake', feeling: 'Joyful', style: 'pop' })
+    await vi.advanceTimersByTimeAsync(app.POLL_MS)
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-title')).toBe('Morning on the Lake')
+    // Nothing that needs words: no lyrics, no picture of them, no singing them again.
+    expect(visible('song-lyrics')).toBe(false)
+    expect(visible('lyrics-card')).toBe(false)
+    expect(visible('btn-retake')).toBe(true)
+    expect(visible('btn-change')).toBe(true)
+    expect(visible('btn-resing')).toBe(false)
+    expect(text('btn-new')).toBe('Start a new piece')
+  })
+
+  it('goes back to its own questions for another take, a change, or a new piece', async () => {
+    await boot({
+      'GET /api/songs': reply([{ id: 'tune-1', title: 'Morning on the Lake', to: '', instrumental: true, mine: true, created: '2026-12-28T10:00:00Z' }]),
+      'GET /api/songs/tune-1': reply(TUNE),
+      'GET /api/songs/tune-1/answers': reply(KEPT),
+    })
+    expect(document.querySelector('.earlier-sub').textContent).toMatch(/^instrumental · /)
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-retake').click()
+    expect(text('question')).toBe('What style of music?')
+    expect(text('step-count')).toBe('Question 4 of 6')
+    $('btn-song-home').click()
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-change').click()
+    expect(text('question')).toBe('What is the piece called?')
+    expect($('input').value).toBe('Morning on the Lake')
+    $('btn-song-home').click()
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-new').click()
+    expect(text('question')).toBe('What is the piece called?')
+    expect($('input').value).toBe('')
+    expect(JSON.parse(localStorage.getItem('musicmaker.answers')).kind).toBe('instrumental')
+    // A song from the landing page is a song with words again.
+    $('btn-back').click()
+    $('btn-home-song').click()
+    expect(text('question')).toBe('Who is the song for?')
+    expect(JSON.parse(localStorage.getItem('musicmaker.answers')).kind).toBeUndefined()
+  })
+
+  it('gives the page back to a song with words opened after it', async () => {
+    await boot({
+      'GET /api/songs': reply([
+        { id: 'tune-1', title: 'Morning on the Lake', to: '', instrumental: true, mine: true, created: '2026-12-28T10:00:00Z' },
+        { id: 'song-1', title: 'Dana’s Day', to: 'Dana', mine: true, created: '2026-12-04T10:00:00Z' },
+      ]),
+      'GET /api/songs/tune-1': reply(TUNE),
+      'GET /api/songs/tune-1/answers': reply(KEPT),
+      'GET /api/songs/song-1': reply(DONE),
+      'GET /api/songs/song-1/answers': reply(ANSWERS),
+    })
+    const rows = () => [...document.querySelectorAll('.earlier-song span:first-child')]
+    rows()[0].click()
+    await flush()
+    expect(visible('lyrics-card')).toBe(false)
+    rows()[1].click()
+    await flush()
+    expect(visible('song-lyrics')).toBe(true)
+    expect(visible('lyrics-card')).toBe(true)
+    expect(visible('btn-resing')).toBe(true)
+    expect(text('btn-new')).toBe('Start a new song')
+  })
+
+  it('says a song being sung is sung, whatever was last asked for in this browser', async () => {
+    saveAnswers(KEPT)
+    localStorage.setItem('musicmaker.pendingSong', '"song-1"')
+    const booting = boot({
+      'GET /api/songs/song-1': [reply({ id: 'song-1', stage: 'MUSIC', title: 'Dana’s Day', lyrics: 'la' }), reply(DONE)],
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(text('working-title')).toBe('Singing your song…')
+    await vi.advanceTimersByTimeAsync(3000)
+    await booting
+    expect(visible('panel-song')).toBe(true)
+  })
+
+  it('has its slideshow painted from the feeling of the music', async () => {
+    await boot({
+      'GET /api/songs': reply([{ id: 'tune-1', title: 'Morning on the Lake', to: '', instrumental: true, created: '2026-12-28T10:00:00Z' }]),
+      'GET /api/songs/tune-1': reply(TUNE),
+      'GET /api/songs/tune-1/answers': reply(null, { status: 403 }),
+    })
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-song-show').click()
+    $('show-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    $('show-mode-paint').click()
+    expect(text('show-note')).toContain('from the feeling of the music, and from what you ask for')
+  })
+})

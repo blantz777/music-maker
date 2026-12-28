@@ -50,15 +50,17 @@ public class LyricsPictureController {
    *
    * @param id the song's id
    * @param kind {@code heart} or {@code spiral}
-   * @return the PNG, named after the song; 404 if there is no such song or shape, or the song is
-   *     reported
+   * @return the PNG, named after the song; 404 if there is no such song or shape, the song is
+   *     reported, or it is an instrumental
    * @throws IOException if the picture can't be written
    */
   @GetMapping("/api/songs/{id}/lyrics/{kind}")
   public ResponseEntity<byte[]> picture(
       @PathVariable final String id, @PathVariable final String kind) throws IOException {
     final Optional<LyricsPicture.Kind> shape = shape(kind);
-    final Optional<Song> song = store.find(id).filter(s -> safety.shown(id));
+    // An instrumental has no lyrics to draw.
+    final Optional<Song> song =
+        store.find(id).filter(s -> safety.shown(id) && !s.lyrics().isBlank());
     if (shape.isEmpty() || song.isEmpty()) return ResponseEntity.notFound().build();
     final String title = song.get().title();
     return ResponseEntity.ok()

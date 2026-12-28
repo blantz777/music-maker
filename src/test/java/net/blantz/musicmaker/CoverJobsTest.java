@@ -222,4 +222,35 @@ class CoverJobsTest {
     verify(art, times(3)).paint(any(), anyString());
     assertThat(covers.state(ID)).isEqualTo(CoverJobs.State.READY);
   }
+
+  @Test
+  void anInstrumentalsCoverTakesItsMoodFromTheFeelingAskedFor() {
+    final Song asked =
+        new Song(
+            ID,
+            "Morning",
+            "",
+            "s",
+            SongRequest.instrumental("Morning", "Calm and Peaceful", "a red kayak", "", "", ""),
+            NOW);
+    assertThat(CoverJobs.prompt(asked))
+        .isEqualTo(
+            "Album cover art, square. a red kayak. The mood is calm and peaceful. The title"
+                + " \"Morning\" in elegant hand lettering across the top. No other words or"
+                + " letters.");
+    final Song left =
+        new Song(
+            ID,
+            "Morning",
+            "",
+            "s",
+            SongRequest.instrumental("Morning", "Joyful", "", "", "", ""),
+            NOW);
+    assertThat(CoverJobs.prompt(left))
+        .isEqualTo(
+            "Album cover art, square. "
+                + CoverJobs.WORDLESS
+                + ". The mood is joyful. The title \"Morning\" in elegant hand lettering across the"
+                + " top. No other words or letters.");
+  }
 }

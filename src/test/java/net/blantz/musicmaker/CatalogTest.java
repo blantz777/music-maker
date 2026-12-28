@@ -32,7 +32,9 @@ class CatalogTest {
             "teasings",
             "tempos",
             "lengths",
-            "voices");
+            "voices",
+            "feelings");
+    assertThat(Catalog.choices().get("feelings")).isSameAs(Catalog.FEELINGS);
     assertThat(Catalog.choices().get("styles")).isSameAs(Catalog.STYLES);
   }
 
@@ -57,5 +59,10 @@ class CatalogTest {
     assertThat(Catalog.tempo("").bpm()).isZero();
     assertThat(Catalog.length("").id()).isEqualTo("short");
     assertThat(Catalog.voice("").id()).isEqualTo("female");
+  }
+
+  @Test
+  void aLengthSaysHowLongAnInstrumentalIs() {
+    assertThat(Catalog.LENGTHS.stream().map(Catalog.Length::seconds)).containsExactly(60, 120, 180);
   }
 }

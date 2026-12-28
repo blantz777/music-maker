@@ -66,14 +66,16 @@ public final class Catalog {
   public record Tempo(String id, String label, String tags, int bpm) {}
 
   /**
-   * How long the song is: the sections it has. Its length in seconds follows from the lyrics
-   * ({@link SongSound#seconds(String)}).
+   * How long the song is: the sections it has. A sung song's length in seconds follows from its
+   * lyrics ({@link SongSound#seconds(String)}); an instrumental has none, and is as long as {@code
+   * seconds} says.
    *
    * @param id the id the page sends
    * @param label what the page shows
    * @param structure the sections the lyric writer must use, in order
+   * @param seconds how long an instrumental of this length is
    */
-  public record Length(String id, String label, String structure) {}
+  public record Length(String id, String label, String structure, int seconds) {}
 
   /**
    * Who sings.
@@ -129,6 +131,20 @@ public final class Catalog {
           "coworker",
           "boss",
           "teacher");
+
+  /** Feelings offered for an instrumental; the page also takes one typed in. */
+  public static final List<String> FEELINGS =
+      List.of(
+          "Calm and peaceful",
+          "Joyful",
+          "Triumphant",
+          "Wistful",
+          "Romantic",
+          "Playful",
+          "Mysterious",
+          "Dramatic",
+          "Dreamy",
+          "Hopeful");
 
   /** Music styles offered; the page also takes one typed in, used as the tags. */
   public static final List<Style> STYLES =
@@ -224,15 +240,17 @@ public final class Catalog {
   /** Lengths offered. */
   public static final List<Length> LENGTHS =
       List.of(
-          new Length("short", "Short (about a minute)", "[Verse 1] [Chorus] [Outro]"),
+          new Length("short", "Short (about a minute)", "[Verse 1] [Chorus] [Outro]", 60),
           new Length(
               "medium",
               "Medium (about two minutes)",
-              "[Verse 1] [Chorus] [Verse 2] [Chorus] [Outro]"),
+              "[Verse 1] [Chorus] [Verse 2] [Chorus] [Outro]",
+              120),
           new Length(
               "full",
               "Full song (about three minutes)",
-              "[Verse 1] [Chorus] [Verse 2] [Chorus] [Bridge] [Chorus] [Outro]"));
+              "[Verse 1] [Chorus] [Verse 2] [Chorus] [Bridge] [Chorus] [Outro]",
+              180));
 
   /** Voices offered. */
   public static final List<Voice> VOICES =
@@ -257,6 +275,7 @@ public final class Catalog {
     all.put("tempos", TEMPOS);
     all.put("lengths", LENGTHS);
     all.put("voices", VOICES);
+    all.put("feelings", FEELINGS);
     return all;
   }
 

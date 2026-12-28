@@ -17,6 +17,7 @@ export const CHOICES = {
   tempos: [{ id: 'style', label: 'Whatever suits the style' }, { id: 'slow', label: 'Slow' }],
   lengths: [{ id: 'short', label: 'Short' }, { id: 'full', label: 'Full song' }],
   voices: [{ id: 'female', label: 'A woman’s voice' }, { id: 'male', label: 'A man’s voice' }],
+  feelings: ['Calm and peaceful', 'Joyful'],
 }
 
 /** A fetch Response stand-in. */

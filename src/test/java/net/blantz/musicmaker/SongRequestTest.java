@@ -126,4 +126,99 @@ class SongRequestTest {
     assertThat(dana.sounding(null, null, null)).isEqualTo(dana);
     assertThat(dana.sounding("", " ", "\t")).isEqualTo(dana);
   }
+
+  @Test
+  void anInstrumentalKeepsItsOwnAnswersAndNoneAboutPeople() {
+    final SongRequest tune =
+        new SongRequest(
+            "Dana",
+            "Brian",
+            "DAY-nuh",
+            "BRY-un",
+            "Birthday",
+            "sister",
+            "pop",
+            "male",
+            "funny",
+            "slow",
+            "full",
+            "in Ohio",
+            "her laugh",
+            "kayaking",
+            " a lake ",
+            "plenty",
+            "her ex",
+            " Instrumental ",
+            "  Morning   on the Lake ",
+            " Calm ");
+    assertThat(tune)
+        .isEqualTo(
+            SongRequest.instrumental(
+                "Morning on the Lake", "Calm", "a lake", "pop", "slow", "full"));
+    assertThat(tune.instrumental()).isTrue();
+    assertThat(tune.kind()).isEqualTo(SongRequest.INSTRUMENTAL);
+    assertThat(tune.title()).isEqualTo("Morning on the Lake");
+    assertThat(tune.feeling()).isEqualTo("Calm");
+    assertThat(tune.cover()).isEqualTo("a lake");
+    assertThat(tune.style()).isEqualTo("pop");
+    assertThat(tune.tempo()).isEqualTo("slow");
+    assertThat(tune.length()).isEqualTo("full");
+    assertThat(
+            java.util.List.of(
+                tune.to(),
+                tune.from(),
+                tune.toSoundsLike(),
+                tune.fromSoundsLike(),
+                tune.occasion(),
+                tune.relationship(),
+                tune.voice(),
+                tune.tone(),
+                tune.howMet(),
+                tune.thinkOf(),
+                tune.facts(),
+                tune.teasing(),
+                tune.avoid()))
+        .containsOnly("");
+  }
+
+  @Test
+  void aSongThatIsSungKeepsNoTitleOrFeelingWhateverItsKindSays() {
+    final SongRequest sung =
+        new SongRequest(
+            "Dana", "Brian", "", "", "", "", "pop", "", "", "", "", "", "", "", "", "", "",
+            "ballad", "Morning", "Calm");
+    assertThat(sung.instrumental()).isFalse();
+    assertThat(sung.kind()).isEmpty();
+    assertThat(sung.title()).isEmpty();
+    assertThat(sung.feeling()).isEmpty();
+    assertThat(sung.to()).isEqualTo("Dana");
+    assertThat(sung).isEqualTo(Songs.bare("Dana", "Brian").sounding("pop", null, null));
+    assertThat(Songs.dana().kind()).isEmpty();
+  }
+
+  @Test
+  void anInstrumentalNeedsATitleAndAFeelingAndNoNames() {
+    assertThat(SongRequest.instrumental(" ", "Calm", "", "", "", "").problem())
+        .isEqualTo("Please give the piece a title.");
+    assertThat(SongRequest.instrumental("Morning", "", "", "", "", "").problem())
+        .isEqualTo("Please say what feeling the music should convey.");
+    assertThat(SongRequest.instrumental("Morning", "Calm", "", "", "", "").problem()).isNull();
+  }
+
+  @Test
+  void anInstrumentalsTitleAndFeelingAreCut() {
+    final SongRequest tune =
+        SongRequest.instrumental("t".repeat(200), "f".repeat(200), "", "", "", "");
+    assertThat(tune.title()).hasSize(ShowController.TITLE_MAX);
+    assertThat(tune.feeling()).hasSize(SongRequest.SHORT_MAX);
+  }
+
+  @Test
+  void anotherSoundOfAnInstrumentalIsStillThatInstrumental() {
+    final SongRequest tune =
+        SongRequest.instrumental("Morning", "Calm", "a lake", "pop", "slow", "full");
+    assertThat(tune.sounding("swing", "male", "upbeat"))
+        .isEqualTo(
+            SongRequest.instrumental("Morning", "Calm", "a lake", "swing", "upbeat", "full"));
+  }
 }

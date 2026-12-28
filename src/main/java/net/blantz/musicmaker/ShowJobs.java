@@ -26,6 +26,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -86,6 +87,26 @@ public class ShowJobs {
 
   /** What the pictures are planned from when a recording has no words to go by. */
   static final String NO_WORDS = "An instrumental piece without words. Go by its title.";
+
+  /**
+   * What a kept song's pictures are planned from: its lyrics, or for an instrumental, which has
+   * none, what its maker asked of the music and its cover.
+   */
+  static String words(final Song song) {
+    final SongRequest asked = song.request();
+    if (!asked.instrumental()) return song.lyrics();
+    final String style =
+        Catalog.style(asked.style()).map(Catalog.Style::label).orElse(asked.style());
+    // Lower case throughout: the planner takes a capitalized word inside a line for a name.
+    return ("An instrumental piece without words, so there is no story to follow: the pictures are"
+            + " places and things that carry its feeling, changing gently from first to last."
+            + "\nThe feeling it conveys: "
+            + asked.feeling().toLowerCase(Locale.ROOT)
+            + "\nThe music: "
+            + style.toLowerCase(Locale.ROOT)
+            + (asked.cover().isEmpty() ? "" : "\nIts cover shows: " + asked.cover()))
+        .strip();
+  }
 
   /** Where a job is. */
   public enum Stage {
@@ -496,10 +517,11 @@ public class ShowJobs {
     // Stopped while it waited: the one ahead leaving can let it through before its own interrupt
     // arrives, and it would ask the model for a plan nobody will paint.
     if (executor.isShutdown()) throw new InterruptedException("stopped while waiting");
-    // A song is planned from its lyrics and a recording from its own words, with what the user
-    // asked for as wishes; a recording without words is planned from what the user asked for
+    // A song is planned from its lyrics (an instrumental from the feeling, style and cover its
+    // maker asked for) and a recording from its own words, with what the user asked for as wishes;
+    // a recording without words is planned from what the user asked for
     // alone, or from its title.
-    String text = song.map(Song::lyrics).orElse("");
+    String text = song.map(ShowJobs::words).orElse("");
     String wishes = song.isPresent() ? about : "";
     String heard = "";
     if (song.isEmpty()) {

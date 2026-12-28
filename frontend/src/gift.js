@@ -109,9 +109,11 @@ export async function openGift(id) {
   el('gift-card').classList.toggle('hidden', !gift)
   el('gift-gone').classList.toggle('hidden', Boolean(gift))
   if (!gift) return
-  document.title = `A song for ${gift.to}`
-  el('gift-to').textContent = gift.to
-  el('gift-from-line').textContent = `from ${gift.from}`
+  // An instrumental is for nobody by name: its title stands where the name would.
+  document.title = gift.to ? `A song for ${gift.to}` : gift.title
+  el('gift-kicker').textContent = gift.to ? 'A song for' : 'Music for you'
+  el('gift-to').textContent = gift.to || gift.title
+  el('gift-from-line').textContent = gift.from ? `from ${gift.from}` : ''
   el('gift-note-text').textContent = gift.note
   el('gift-note-text').classList.toggle('hidden', !gift.note)
   el('gift-until').textContent = gift.until ? `This gift plays until ${day(gift.until)}.` : ''
@@ -119,13 +121,14 @@ export async function openGift(id) {
   reportRow('gift', gift.reported)
   el('btn-gift-open').onclick = () => {
     document.body.classList.add('gift-mode')
-    el('gift-banner-for').textContent = `For ${gift.to}, from ${gift.from}`
+    el('gift-banner-for').textContent =
+      [gift.to ? `For ${gift.to}` : gift.title, gift.from && `from ${gift.from}`].filter(Boolean).join(', ')
     el('gift-banner-note').textContent = gift.note
     el('gift-banner').classList.remove('hidden')
     if (gift.showId) {
       hooks.show(gift.showId)
       // A slideshow has no lyrics on its page: the gift brings their picture along.
-      hooks.lyrics(gift.songId)
+      hooks.lyrics(gift.songId, Boolean(gift.instrumental))
     } else hooks.song(gift.songId)
   }
 }

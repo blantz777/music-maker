@@ -371,7 +371,9 @@ class SongControllerTest {
             "her laugh",
             "loves kayaking",
             "a red kayak on a lake",
-            "her ex Kevin");
+            "her ex Kevin",
+            "",
+            "");
     // The lyrics and the cover are looked at in the job.
     final org.mockito.InOrder order = org.mockito.Mockito.inOrder(reader, jobs, makers);
     order.verify(reader).words(anyWords());
@@ -411,7 +413,8 @@ class SongControllerTest {
     when(jobs.submit(typed, true)).thenReturn("id-1");
     assertThat(controller.create(typed).getStatusCode().value()).isEqualTo(202);
     org.mockito.Mockito.verify(reader)
-        .words("Dana", "Brian", "DAY-nuh", "BRY-un", "", "", "sea shanty", "", "", "", "", "");
+        .words(
+            "Dana", "Brian", "DAY-nuh", "BRY-un", "", "", "sea shanty", "", "", "", "", "", "", "");
   }
 
   @Test
@@ -690,5 +693,44 @@ class SongControllerTest {
             org.mockito.ArgumentMatchers.any(),
             org.mockito.ArgumentMatchers.anyBoolean(),
             org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void anInstrumentalNeedsItsTitleAndFeelingAndNoNames() throws Exception {
+    final SongRequest untitled = SongRequest.instrumental("", "Joyful", "", "pop", "", "");
+    assertThat(controller.create(untitled).getStatusCode().value()).isEqualTo(400);
+    assertThat(controller.create(untitled).getBody())
+        .containsEntry("error", "Please give the piece a title.");
+    final SongRequest tune = SongRequest.instrumental("Morning", "Joyful", "", "pop", "", "");
+    when(jobs.submit(tune)).thenReturn("id-1");
+    assertThat(controller.create(tune).getStatusCode().value()).isEqualTo(202);
+    assertThat(controller.create(tune).getBody()).containsEntry("id", "id-1");
+  }
+
+  @Test
+  void anInstrumentalsTitleAndFeelingAreReadWhenAVisitorTypedThem() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    final SongRequest tune =
+        SongRequest.instrumental("Morning", "like the first snow", "a lake", "pop", "", "");
+    when(jobs.submit(tune, true)).thenReturn("id-1");
+    assertThat(controller.create(tune).getStatusCode().value()).isEqualTo(202);
+    org.mockito.Mockito.verify(reader)
+        .words(
+            "", "", "", "", "", "", "", "", "", "", "a lake", "", "Morning", "like the first snow");
+  }
+
+  @Test
+  void anInstrumentalIsListedAsOne() {
+    final java.time.Instant made = java.time.Instant.parse("2026-12-28T10:00:00Z");
+    final SongRequest tune = SongRequest.instrumental("Morning", "Joyful", "", "pop", "", "");
+    when(store.list())
+        .thenReturn(
+            List.of(
+                new Song("id-1", "Morning", "", "pop", tune, made),
+                new Song("id-2", "U", "la", "pop", Songs.dana(), made)));
+    final List<Map<String, Object>> listed = controller.songs();
+    assertThat(listed.get(0)).containsEntry("instrumental", true).containsEntry("to", "");
+    assertThat(listed.get(1)).doesNotContainKey("instrumental");
   }
 }

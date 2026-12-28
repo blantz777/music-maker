@@ -21,7 +21,8 @@ const PAN = 100 * ZOOM / (2 * (1 + ZOOM))
 const NOTE = 'It’s fine to leave this page; come back and the slideshow will be here.'
 
 let hooks = { home: () => {} }
-// What the form's slideshow plays: null for a recording to upload, a Music Maker song {id, title},
+// What the form's slideshow plays: null for a recording to upload, a Music Maker song {id, title,
+// wordless: whether it is an instrumental},
 // or a kept slideshow to make again {again: its id, title, lyrics: whether it plays such a song}.
 let source = null
 let mode = 'photos'
@@ -154,10 +155,16 @@ function renderForm() {
   el('show-about-field').classList.toggle('hidden', mode !== 'paint')
   el('show-note').textContent = mode === 'photos'
     ? 'The photos fill the whole recording, each fading into the next.'
-    : `Pictures are painted ${source && source.lyrics !== false ? 'from the lyrics, and from what you ask for' : FROM}, one for ` +
+    : `Pictures are painted ${painted()}, one for ` +
       'about every 20 seconds: up to twelve, a little under a minute each.'
   el('btn-show-make').textContent = last ? 'Make the slideshow' : 'Next'
   el('btn-show-make').disabled = !page.ready()
+}
+
+/** What painted pictures go by: a song's lyrics, an instrumental's feeling, a recording's words. */
+function painted() {
+  if (source && source.wordless) return 'from the feeling of the music, and from what you ask for'
+  return source && source.lyrics !== false ? 'from the lyrics, and from what you ask for' : FROM
 }
 
 function home() {

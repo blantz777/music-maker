@@ -111,9 +111,10 @@ public class SongController {
    * Starts a song.
    *
    * @param request the wizard's answers
-   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing, or a
-   *     visitor's answers can't be used; 429 {@code {"error"}} when the visitor has had their
-   *     share, too many songs are in the making, or as many as are kept are kept
+   * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing (for an
+   *     instrumental, its title or feeling), or a visitor's answers can't be used; 429 {@code
+   *     {"error"}} when the visitor has had their share, too many songs are in the making, or as
+   *     many as are kept are kept
    * @throws IOException if the maker's oldest song can't be dropped to make room
    */
   @PostMapping("/songs")
@@ -239,7 +240,9 @@ public class SongController {
       r.thinkOf(),
       r.facts(),
       r.cover(),
-      r.avoid()
+      r.avoid(),
+      r.title(),
+      r.feeling()
     };
   }
 
@@ -257,9 +260,9 @@ public class SongController {
   /**
    * The songs made so far.
    *
-   * @return id, title, who it is for, who made it, when, and whether the visitor may rename or
-   *     delete it ({@code mine}); newest first. A reported song is listed for the owner alone,
-   *     marked {@code reported}
+   * @return id, title, who it is for (or {@code instrumental}), who made it, when, and whether the
+   *     visitor may rename or delete it ({@code mine}); newest first. A reported song is listed for
+   *     the owner alone, marked {@code reported}
    */
   @GetMapping("/songs")
   public List<Map<String, Object>> songs() {
@@ -271,6 +274,7 @@ public class SongController {
     view.put("id", s.id());
     view.put("title", s.title());
     view.put("to", s.request().to());
+    if (s.request().instrumental()) view.put("instrumental", true);
     view.put("by", makers.by(s.id()));
     view.put("mine", makers.may(s.id()));
     view.put("created", s.created().toString());

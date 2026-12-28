@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Brian Lantz
 
 // Music Maker page: one question per page with Back and Next, then the song is made in one go
-// (lyrics, then music) while the page polls; its cover is painted afterwards. Every call goes to
+// (lyrics, then music) while the page polls; its cover is painted afterwards. An instrumental has
+// a shorter set of questions (TUNE_STEPS), no lyrics and no singer. Every call goes to
 // this service's own /api. Slideshows are in show.js.
 
 import {
@@ -74,10 +75,30 @@ export const STEPS = [
     placeholder: 'e.g. A red kayak on a calm lake at sunrise, watercolor' },
 ]
 
+/** An instrumental's pages: nothing about people, since there are no words to put them in. */
+export const TUNE_STEPS = [
+  { id: 'title', kind: 'text', max: 80, required: true, ask: () => 'What is the piece called?',
+    hint: 'Its title, as it will be listed and lettered on the cover.',
+    placeholder: 'e.g. Morning on the Lake' },
+  { id: 'feeling', kind: 'choice', list: 'feelings', other: true, required: true,
+    ask: () => 'What feeling should the music convey?',
+    hint: 'Pick one, or say it in your own words.' },
+  { id: 'cover', kind: 'long', ask: () => 'How should the cover look?',
+    hint: 'A picture for the piece, with its title on it. It is painted after the music is ready ' +
+      '(about five minutes). Leave this empty and Music Maker picks a scene.',
+    placeholder: 'e.g. A red kayak on a calm lake at sunrise, watercolor' },
+  STEPS.find(s => s.id === 'style'),
+  STEPS.find(s => s.id === 'tempo'),
+  { id: 'length', kind: 'choice', list: 'lengths', required: true, ask: () => 'How long?' },
+]
+
+/** The `kind` answer of music without words. */
+export const INSTRUMENTAL = 'instrumental'
 const DEFAULTS = { tempo: 'style', length: 'short', teasing: 'none' }
 const STAGES = {
   LYRICS: ['✍️', 'Writing the lyrics…'],
   MUSIC: ['🎤', 'Singing your song…'],
+  PLAYING: ['🎹', 'Playing your music…'],
 }
 
 let answers = { ...DEFAULTS }
@@ -120,6 +141,11 @@ export function options(s) {
 
 // ── The questions ────────────────────────────────────────────────────────────
 
+/** The pages of what is being made: a song's, or an instrumental's. */
+function pages() {
+  return answers.kind === INSTRUMENTAL ? TUNE_STEPS : STEPS
+}
+
 /** Whether the page's question is answered well enough to go on. */
 export function answered(s) {
   return !s.required || Boolean((answers[s.id] || '').trim())
@@ -128,7 +154,7 @@ export function answered(s) {
 function answerHtml(s) {
   const value = answers[s.id] || ''
   if (s.kind === 'text') {
-    return `<input type="text" id="input" maxlength="40" placeholder="${escHtml(s.placeholder)}" value="${escHtml(value)}" />`
+    return `<input type="text" id="input" maxlength="${s.max || 40}" placeholder="${escHtml(s.placeholder)}" value="${escHtml(value)}" />`
   }
   if (s.kind === 'long') {
     return `<textarea id="input" maxlength="600" placeholder="${escHtml(s.placeholder)}">${escHtml(value)}</textarea>`
@@ -157,15 +183,16 @@ function answerHtml(s) {
 function nextButton(s) {
   const empty = [...el('answer').querySelectorAll('input')].every(i => !i.value.trim())
   const go = s.optional && empty ? 'Skip' : 'Next'
-  el('btn-next').textContent = step === STEPS.length - 1 ? '🎵 Make my song' : go
+  const make = answers.kind === INSTRUMENTAL ? '🎹 Make my music' : '🎵 Make my song'
+  el('btn-next').textContent = step === pages().length - 1 ? make : go
   el('btn-next').disabled = !answered(s)
 }
 
 function render() {
-  const s = STEPS[step]
+  const s = pages()[step]
   el('error-box').classList.add('hidden')
-  el('progress-bar').style.width = `${Math.round(((step + 1) / STEPS.length) * 100)}%`
-  el('step-count').textContent = `Question ${step + 1} of ${STEPS.length}`
+  el('progress-bar').style.width = `${Math.round(((step + 1) / pages().length) * 100)}%`
+  el('step-count').textContent = `Question ${step + 1} of ${pages().length}`
   el('question').textContent = s.ask(answers)
   el('hint').textContent = s.hint || ''
   el('answer').innerHTML = answerHtml(s)
@@ -174,7 +201,7 @@ function render() {
 }
 
 function onInput(e) {
-  const s = STEPS[step]
+  const s = pages()[step]
   const key = e.target.dataset.key || s.id
   answers[key] = e.target.value
   store(ANSWERS_KEY, answers)
@@ -229,7 +256,7 @@ function onClick(e) {
   if (hearing) { hear(hearing); return }
   const choice = e.target.closest('.choice')
   if (!choice) return
-  answers[STEPS[step].id] = choice.dataset.value
+  answers[pages()[step].id] = choice.dataset.value
   store(ANSWERS_KEY, answers)
   render()
   // So Enter goes on, as it does from a text box.
@@ -238,8 +265,8 @@ function onClick(e) {
 
 function next(e) {
   e.preventDefault()
-  if (!answered(STEPS[step])) return
-  if (step < STEPS.length - 1) {
+  if (!answered(pages()[step])) return
+  if (step < pages().length - 1) {
     turnTo(step + 1)
   } else {
     make()
@@ -267,7 +294,8 @@ function turnTo(page) {
 
 async function make() {
   from = 'wizard'
-  working({ stage: 'LYRICS' })
+  // An instrumental has no lyrics to wait for.
+  working(answers.kind === INSTRUMENTAL ? { stage: 'MUSIC', title: answers.title } : { stage: 'LYRICS' })
   try {
     const res = await fetch(api('api/songs'), {
       method: 'POST',
@@ -310,7 +338,9 @@ async function poll(id) {
 }
 
 function working(job) {
-  const [icon, title] = STAGES[job.stage]
+  // An instrumental is played, not sung: it is the one kind of music made without lyrics.
+  const played = job.stage === 'MUSIC' && !job.lyrics && answers.kind === INSTRUMENTAL
+  const [icon, title] = STAGES[played ? 'PLAYING' : job.stage]
   el('working-lyrics-card').classList.toggle('hidden', !job.lyrics)
   el('working-song-title').textContent = job.title || ''
   el('working-lyrics').textContent = job.lyrics || ''
@@ -336,12 +366,15 @@ function showSong(job) {
   el('song-audio').src = api(`api/songs/${job.id}/audio`)
   el('song-download').href = api(`api/songs/${job.id}/audio`)
   el('song-lyrics').textContent = job.lyrics
+  el('song-lyrics').classList.toggle('hidden', !job.lyrics)
+  el('btn-new').textContent = job.lyrics ? 'Start a new song' : 'Start a new piece'
   el('btn-song-show').dataset.id = job.id
   el('btn-song-show').dataset.title = job.title
+  el('btn-song-show').dataset.wordless = job.lyrics ? '' : 'yes'
   // A reported song is shown to the owner alone, who deletes it or puts it back.
   reportRow('song', listed.find(s => s.id === job.id)?.reported)
   // The person a gift is for sees the heart without asking.
-  lyricsCard(job.id, 'song', document.body.classList.contains('gift-mode') ? 'heart' : '')
+  lyricsCard(job.id, 'song', document.body.classList.contains('gift-mode') ? 'heart' : '', !job.lyrics)
   panel('song')
   loadEarlier()
   cover(job.id)
@@ -363,19 +396,30 @@ async function own(job) {
     if (open !== job) return
     kept = answersOf
     for (const id of MINE) el(id).classList.remove('hidden')
+    // An instrumental has no lyrics to sing again.
+    el('btn-resing').classList.toggle('hidden', !job.lyrics)
   } catch { /* without them the song is still there to play */ }
 }
 
 /**
- * The wizard at `page`, filled with the open song's answers; an answer it never had keeps its
- * default. Without them (a song still being made) the answers on the page stay.
+ * The wizard at the page that asks `id` (the first page without one), filled with the open song's
+ * answers; an answer it never had keeps its default. Without them (a song still being made) the
+ * answers on the page stay.
  */
-function again(page) {
+function again(id) {
   if (kept) {
     answers = { ...DEFAULTS, ...Object.fromEntries(Object.entries(kept).filter(([, v]) => v)) }
     store(ANSWERS_KEY, answers)
   }
-  wizard(page)
+  wizard(Math.max(0, pages().findIndex(s => s.id === id)))
+}
+
+/** The questions from the first, for a song or (`kind` INSTRUMENTAL) for music without words. */
+function begin(kind) {
+  if (kind) answers.kind = kind
+  else delete answers.kind
+  store(ANSWERS_KEY, answers)
+  wizard(0)
 }
 
 // ── The same lyrics, sung again ──────────────────────────────────────────────
@@ -427,11 +471,14 @@ async function resing(e) {
 
 /**
  * Puts the lyrics card on a panel ('song', or 'show' for a gift that plays a slideshow), above its
- * buttons, for this song and with its picture put away; a `kind` draws that picture at once.
+ * buttons, for this song and with its picture put away; a `kind` draws that picture at once. An
+ * instrumental (`wordless`) has no lyrics to draw, and the card stays away.
  */
-function lyricsCard(id, where, kind) {
+function lyricsCard(id, where, kind, wordless) {
   const home = el(`panel-${where}`)
   home.insertBefore(el('lyrics-card'), home.lastElementChild)
+  el('lyrics-card').classList.toggle('hidden', Boolean(wordless))
+  if (wordless) return
   el('lyrics-picture').dataset.id = id
   el('lyrics-picture').classList.add('hidden')
   el('lyrics-picture-download').classList.add('hidden')
@@ -488,7 +535,7 @@ async function loadEarlier() {
   } catch { /* the list is a nicety */ }
   listed = songs
   el('earlier-list').innerHTML = songs.map(s =>
-    row(s.id, s.title, `for ${s.to} · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
+    row(s.id, s.title, `${s.instrumental ? 'instrumental' : `for ${s.to}`} · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
   el('earlier').classList.toggle('hidden', !songs.length)
 }
 
@@ -499,9 +546,11 @@ function wizard(at) {
   render()
 }
 
+/** A new one of the kind on the page, from empty answers. */
 function startOver() {
-  answers = { ...DEFAULTS }
-  store(ANSWERS_KEY, null)
+  const wordless = !open.lyrics
+  answers = wordless ? { ...DEFAULTS, kind: INSTRUMENTAL } : { ...DEFAULTS }
+  store(ANSWERS_KEY, wordless ? answers : null)
   wizard(0)
 }
 
@@ -520,8 +569,8 @@ export async function start() {
   open = null
   kept = null
   from = 'wizard'
-  el('btn-retake').addEventListener('click', () => again(STEPS.findIndex(s => s.id === 'style')))
-  el('btn-change').addEventListener('click', () => again(0))
+  el('btn-retake').addEventListener('click', () => again('style'))
+  el('btn-change').addEventListener('click', () => again(''))
   el('btn-resing').addEventListener('click', openResing)
   el('btn-resing-back').addEventListener('click', () => panel('song'))
   el('resing-form').addEventListener('submit', resing)
@@ -536,7 +585,8 @@ export async function start() {
   }
   el('btn-song-show').addEventListener('click', e => {
     coverRun++
-    openShowForm({ id: e.currentTarget.dataset.id, title: e.currentTarget.dataset.title })
+    const { id, title, wordless } = e.currentTarget.dataset
+    openShowForm({ id, title, wordless: Boolean(wordless) })
   })
   el('btn-song-gift').addEventListener('click', () => {
     coverRun++
@@ -546,7 +596,7 @@ export async function start() {
   startGifts({
     song: openSong,
     show: openKept,
-    lyrics: id => lyricsCard(id, 'show', 'heart'),
+    lyrics: (id, wordless) => lyricsCard(id, 'show', 'heart', wordless),
     newShow: song => openShowForm(song),
     back: song => openSong(song.id),
   })
@@ -555,7 +605,8 @@ export async function start() {
     home()
     loadEarlier()
   })
-  el('btn-home-song').addEventListener('click', () => wizard(0))
+  el('btn-home-song').addEventListener('click', () => begin(''))
+  el('btn-home-tune').addEventListener('click', () => begin(INSTRUMENTAL))
   const shows = startShows({ home, gift: openGiftForm })
   // A gift's link: the page is the gift, not the wizard.
   const gift = new URLSearchParams(window.location.search).get('gift')

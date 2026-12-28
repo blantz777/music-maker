@@ -17,6 +17,7 @@ package net.blantz.musicmaker;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -30,6 +31,9 @@ public final class SongSound {
   static final int MIN_SECONDS = 30;
 
   static final int MAX_SECONDS = 240;
+
+  /** What the music model is given in place of lyrics when nobody sings. */
+  static final String INSTRUMENTAL = "[Instrumental]";
 
   private SongSound() {}
 
@@ -60,12 +64,31 @@ public final class SongSound {
    * @return comma-separated tags
    */
   public static String style(final SongRequest song) {
+    if (song.instrumental()) return played(song);
     final List<String> tags = new ArrayList<>();
     tags.add(Catalog.style(song.style()).map(Catalog.Style::tags).orElse(song.style()));
     tags.add(Catalog.voice(song.voice()).tags());
     tags.add(Catalog.tone(song.tone()).tags());
     tags.add(Catalog.tempo(song.tempo()).tags());
     tags.add("clear vocals");
+    tags.removeIf(String::isEmpty);
+    return String.join(", ", tags);
+  }
+
+  /**
+   * An instrumental's tags: the style's instruments and feel without its singer, the feeling asked
+   * for, the tempo.
+   */
+  private static String played(final SongRequest song) {
+    final List<String> tags = new ArrayList<>();
+    for (final String tag :
+        Catalog.style(song.style()).map(Catalog.Style::tags).orElse(song.style()).split(",", -1)) {
+      // "crooner vocal", "rapped vocals": the style's singer has no place here.
+      if (!tag.contains("vocal")) tags.add(tag.strip());
+    }
+    tags.add(song.feeling().toLowerCase(Locale.ROOT));
+    tags.add(Catalog.tempo(song.tempo()).tags());
+    tags.add("instrumental, no vocals");
     tags.removeIf(String::isEmpty);
     return String.join(", ", tags);
   }

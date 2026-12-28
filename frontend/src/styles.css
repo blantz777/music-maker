@@ -169,6 +169,10 @@ audio { width: 100%; }
 .make:hover .make-art svg { transform: rotate(-6deg) scale(1.05); }
 .make-song .make-art { background: linear-gradient(135deg, #f6dcc3, #eeb99a); }
 .make-show .make-art { background: linear-gradient(135deg, #e3e6cf, #c9d6b8); }
+.make-tune .make-art { background: linear-gradient(135deg, #dfe3ea, #b9c6d8); }
+.make-tune .keys { fill: #fffdf8; stroke: #3a332b; stroke-width: 2.5; }
+.make-tune .key-lines { stroke: #3a332b; stroke-width: 1.5; fill: none; }
+.make-tune .key-black { fill: #3a332b; }
 .make-title { font-family: 'Newsreader', serif; font-size: 27px; font-weight: 500; letter-spacing: -0.01em; }
 .make-text { font-size: 15px; line-height: 1.5; color: #5f574d; }
 .make-go { font-size: 15px; font-weight: 600; color: var(--accent-dark); margin-top: 6px; }
