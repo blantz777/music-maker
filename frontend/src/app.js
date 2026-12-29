@@ -607,7 +607,10 @@ export async function start() {
   })
   el('btn-home-song').addEventListener('click', () => begin(''))
   el('btn-home-tune').addEventListener('click', () => begin(INSTRUMENTAL))
-  const shows = startShows({ home, gift: openGiftForm })
+  // The list of songs says which are instrumentals, for a slideshow that is made again.
+  const shows = startShows({
+    home, gift: openGiftForm, wordless: id => Boolean(listed.find(s => s.id === id)?.instrumental),
+  })
   // A gift's link: the page is the gift, not the wizard.
   const gift = new URLSearchParams(window.location.search).get('gift')
   if (gift) return openGift(gift)

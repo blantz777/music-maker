@@ -202,7 +202,8 @@ export function openShowForm(song) {
 function openAgain() {
   const { id, title, songId } = current
   const { about, painted } = made
-  openShowForm({ again: id, title, lyrics: Boolean(songId) })
+  // A song that is an instrumental has no lyrics for the pictures to go by.
+  openShowForm({ again: id, title, lyrics: Boolean(songId), wordless: Boolean(songId && hooks.wordless(songId)) })
   mode = painted ? 'paint' : 'photos'
   el('show-about').value = about
   renderForm()
@@ -445,7 +446,10 @@ async function loadShows() {
 
 // ── Start ────────────────────────────────────────────────────────────────────
 
-/** Wires the slideshow pages; `home` shows the landing page. */
+/**
+ * Wires the slideshow pages; `home` shows the landing page, `gift` opens the gift form, and
+ * `wordless(songId)` says whether a song is an instrumental.
+ */
 export async function startShows(given) {
   hooks = given
   source = null

@@ -355,6 +355,17 @@ describe('making a kept slideshow again', () => {
     expect(text('show-title-text')).toBe('Road trip, again')
   })
 
+  it('says “the feeling of the music” for an instrumental’s', async () => {
+    await openKept({
+      'GET /api/songs': reply([{ id: 'song-1', title: 'Morning', to: '', instrumental: true, created: '2026-12-28T10:00:00Z' }]),
+      'GET /api/shows/show-1': reply({ ...SHOW, songId: 'song-1' }),
+      [ASKED]: reply(PAINTED),
+    })
+    $('btn-show-again').click()
+    press()
+    expect(text('show-note')).toContain('from the feeling of the music, and from what you ask for')
+  })
+
   it('opens on photos for a slideshow of photos, and says “lyrics” for a song’s', async () => {
     const { fetchMock } = await openKept({
       'GET /api/shows/show-1': reply({ ...SHOW, songId: 'song-1' }),
