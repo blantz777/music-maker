@@ -302,7 +302,7 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
   The lyric model is `music-maker.lyrics-model` (`brainiac`).
 - **Sound**: each style's `tags` in `Catalog.STYLES`; `SongSound.style` adds voice, tone and tempo.
 - **Model**: which ACE-Step models the server loads is `cluster-build/ops/music/install.sh`
-  (the 2B turbo model and the 1.7B planner; the XL model and 4B planner were tried on the Studio on
+  (the 2B sft model, rendered in 50 steps, and the 1.7B planner; the XL model and 4B planner were tried on the Studio on
   2026-12-04 and need about 70 GB, more than it has).
 - **Names sung wrong**: the "sounds like" page; `SongSound.sung` swaps the spelling in the lyrics
   the model sings, never in the lyrics shown. "Hear it sung" on that page plays about 12 seconds
