@@ -15,6 +15,7 @@
  */
 package net.blantz.musicmaker;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -106,6 +107,88 @@ class MediaTest {
             "-f",
             "mp3",
             "/a/out.mp3");
+  }
+
+  @Test
+  void aRecordingIsWrittenOnlyAsFarAsAsked() throws Exception {
+    answers(0, "");
+    media.writeMp3(Path.of("/a/in.m4a"), Path.of("/a/out.mp3"), 1201);
+    assertThat(ran(Media.QUICK))
+        .containsSubsequence("-i", "/a/in.m4a", "-t", "1201", "-vn", "-c:a", "libmp3lame");
+  }
+
+  @Test
+  void aVisitorsFileIsReadOnlyAsTheKindsTheSettingNames() throws Exception {
+    final MusicMakerProperties named = org.mockito.Mockito.mock(MusicMakerProperties.class);
+    when(named.ffmpeg()).thenReturn("ffmpeg");
+    when(named.ffmpegFormats()).thenReturn(" mp3,wav ");
+    final Media strict = new Media(named, commands);
+    answers(0, "");
+    strict.writeMp3(Path.of("/a/in.m4a"), Path.of("/a/out.mp3"));
+    assertThat(ran(Media.QUICK))
+        .startsWith(
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-format_whitelist",
+            "mp3,wav",
+            "-i");
+    org.mockito.Mockito.clearInvocations(commands);
+    strict.writeJpeg(Path.of("/a/in.heic"), Path.of("/a/out.jpg"), 100);
+    assertThat(ran(Media.QUICK)).containsSubsequence("-format_whitelist", "mp3,wav", "-i");
+    // Our own files (a kept MP3 and its cover) are read as whatever they are.
+    org.mockito.Mockito.clearInvocations(commands);
+    strict.withCover(Path.of("/a/a.mp3"), Path.of("/a/a.jpg"), "T", Path.of("/a/o.mp3"));
+    assertThat(ran(Media.QUICK)).doesNotContain("-format_whitelist");
+    // And with no kinds named, a visitor's file too.
+    org.mockito.Mockito.clearInvocations(commands);
+    media.writeJpeg(Path.of("/a/in.heic"), Path.of("/a/out.jpg"), 100);
+    assertThat(ran(Media.QUICK)).doesNotContain("-format_whitelist");
+  }
+
+  @Test
+  void aListOfSourcesIsRefusedHoweverItHidesFromTheTextCheck(@TempDir final Path dir)
+      throws Exception {
+    // One control character in a comment, and the file is "not text"; ffmpeg would read it.
+    final Path concat =
+        Files.write(
+            dir.resolve("a.mp3"), "ffconcat version 1.0\n#\u0001\nfile x.mp3\n".getBytes(UTF_8));
+    final Path playlist =
+        Files.write(dir.resolve("b.mp3"), "\uFEFF \n#EXTM3U\n#\u0001\nx.ts\n".getBytes(UTF_8));
+    final Path manifest =
+        Files.write(
+            dir.resolve("c.jpg"), "\t<?xml version=\"1.0\"?><MPD>\u007F</MPD>".getBytes(UTF_8));
+    final Path wide = Files.write(dir.resolve("d"), new byte[] {0, '<', 0, 'M', 0, 'P', 0, 'D'});
+    for (final Path file : List.of(concat, playlist, manifest, wide)) {
+      assertThat(Media.text(file)).isFalse();
+      assertThat(Media.script(file)).isTrue();
+    }
+    assertThatThrownBy(() -> media.writeMp3(concat, dir.resolve("out.mp3")))
+        .isInstanceOf(IOException.class)
+        .hasMessage("a.mp3 is a list of sources, not a recording or picture");
+    assertThatThrownBy(() -> media.writeJpeg(manifest, dir.resolve("out.jpg"), 100))
+        .isInstanceOf(IOException.class)
+        .hasMessage("c.jpg is a list of sources, not a recording or picture");
+    org.mockito.Mockito.verifyNoInteractions(commands);
+    // What recordings and pictures begin with is none of it: MP3, JPEG, PNG, a short file, an
+    // empty one, one that is not there, and a byte order mark before nothing at all.
+    final byte[][] fine = {
+      {'I', 'D', '3', 4, 0},
+      {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0},
+      {(byte) 0x89, 'P', 'N', 'G'},
+      {(byte) 0xEF, 'x'},
+      {(byte) 0xEF, (byte) 0xBB},
+      {(byte) 0xEF, 0, 0, 'x'},
+      {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
+      {}
+    };
+    for (final byte[] head : fine) {
+      assertThat(Media.script(Files.write(dir.resolve("f"), head))).isFalse();
+    }
+    assertThat(Media.script(dir.resolve("missing"))).isFalse();
   }
 
   @Test

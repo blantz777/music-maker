@@ -95,7 +95,7 @@ public class SongStore {
     final List<Song> songs = list();
     for (final Song old : songs.subList(Math.min(keep, songs.size()), songs.size())) {
       remove(old.id());
-      log.info("SongStore: dropped {} ({}), past the newest {}", old.id(), old.title(), keep);
+      log.info("SongStore: dropped {}, past the newest {}", old.id(), keep);
     }
   }
 

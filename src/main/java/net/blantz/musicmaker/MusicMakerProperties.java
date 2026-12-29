@@ -47,6 +47,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param ffprobe the ffprobe program (an audio file's length)
  * @param whisperUrl the Whisper speech-to-text server, which hears a recording's words
  * @param whisperTimeoutSeconds how long hearing one recording may take
+ * @param maxRecordingSeconds the longest recording a slideshow is made for
+ * @param ffmpegFormats the kinds of file (ffmpeg's demuxer names, with commas between) ffmpeg may
+ *     read a visitor's file as; blank for any
  */
 @ConfigurationProperties(prefix = "music-maker")
 public record MusicMakerProperties(
@@ -74,4 +77,6 @@ public record MusicMakerProperties(
     @DefaultValue("ffmpeg") String ffmpeg,
     @DefaultValue("ffprobe") String ffprobe,
     @DefaultValue("http://localhost:9000") String whisperUrl,
-    @DefaultValue("600") long whisperTimeoutSeconds) {}
+    @DefaultValue("600") long whisperTimeoutSeconds,
+    @DefaultValue("1200") long maxRecordingSeconds,
+    @DefaultValue("") String ffmpegFormats) {}

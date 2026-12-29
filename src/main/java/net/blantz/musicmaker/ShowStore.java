@@ -186,7 +186,7 @@ public class ShowStore {
     final List<Show> shows = list();
     for (final Show old : shows.subList(Math.min(keep, shows.size()), shows.size())) {
       remove(old.id());
-      log.info("ShowStore: dropped {} ({}), past the newest {}", old.id(), old.title(), keep);
+      log.info("ShowStore: dropped {}, past the newest {}", old.id(), keep);
     }
   }
 

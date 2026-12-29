@@ -29,6 +29,8 @@ import net.blantz.appcommons.HomeNetwork;
 import net.blantz.appcommons.Makers;
 import net.blantz.appcommons.ProofOfWork;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -52,10 +54,20 @@ public class WriteGuard extends OncePerRequestFilter {
 
   private static final Set<String> READS = Set.of("GET", "HEAD", "OPTIONS");
 
+  /** Said when a request that is not an upload is larger than any the page sends. */
+  static final String TOO_LARGE = "That is more than can be sent here.";
+
+  /** Said when such a request doesn't say how large it is. */
+  static final String NO_LENGTH = "The request must say how long it is.";
+
+  /** The largest body of a request that is not an upload, unless the setting says otherwise. */
+  static final long MAX_BODY_BYTES = 64 * 1024;
+
   private final FairShare gate;
   private final ShowJobs shows;
   private final ShowStore store;
   private final Limits limits;
+  private final long maxBodyBytes;
   private final ObjectMapper mapper = new ObjectMapper();
 
   /**
@@ -66,9 +78,26 @@ public class WriteGuard extends OncePerRequestFilter {
    * @param store knows how much uploaded material waits on disk
    * @param limits how much may
    */
+  @Autowired
   public WriteGuard(
+      final FairShare gate,
+      final ShowJobs shows,
+      final ShowStore store,
+      final Limits limits,
+      @Value("${music-maker.max-body-bytes:65536}") final long maxBodyBytes) {
+    super();
+    this.maxBodyBytes = maxBodyBytes;
+    this.gate = gate;
+    this.shows = shows;
+    this.store = store;
+    this.limits = limits;
+  }
+
+  /** As above, with the usual limit on a request that is not an upload. */
+  WriteGuard(
       final FairShare gate, final ShowJobs shows, final ShowStore store, final Limits limits) {
     super();
+    this.maxBodyBytes = MAX_BODY_BYTES;
     this.gate = gate;
     this.shows = shows;
     this.store = store;
@@ -89,6 +118,15 @@ public class WriteGuard extends OncePerRequestFilter {
     if (refused != null) {
       final boolean keyless = FairShare.NO_KEY.equals(refused);
       refuse(response, keyless ? HttpStatus.BAD_REQUEST : HttpStatus.TOO_MANY_REQUESTS, refused);
+      return;
+    }
+    // Answers, a new name, a gift's note, a report: a few hundred bytes of JSON. Only a slideshow's
+    // upload is large, and its text fields are held to the same size by Tomcat
+    // (server.tomcat.max-http-form-post-size). Refused here, before a byte of the body is read.
+    final HttpStatus oversized = oversized(request);
+    if (oversized != null) {
+      final boolean large = oversized == HttpStatus.CONTENT_TOO_LARGE;
+      refuse(response, oversized, large ? TOO_LARGE : NO_LENGTH);
       return;
     }
     // Making anything is a POST; renaming and deleting one's own are not, and neither is a report,
@@ -116,6 +154,21 @@ public class WriteGuard extends OncePerRequestFilter {
       return;
     }
     chain.doFilter(request, response);
+  }
+
+  /**
+   * 413 for a body that is not an upload and is larger than the limit, 411 for one that comes in
+   * pieces without saying how large it is (no browser sends JSON that way), else {@code null}.
+   */
+  private @Nullable HttpStatus oversized(final HttpServletRequest request) {
+    final String type = request.getContentType();
+    if (type != null && type.toLowerCase(java.util.Locale.ROOT).startsWith("multipart/")) {
+      return null;
+    }
+    if (request.getContentLengthLong() > maxBodyBytes) return HttpStatus.CONTENT_TOO_LARGE;
+    final boolean pieces =
+        request.getContentLengthLong() < 0 && request.getHeader("Transfer-Encoding") != null;
+    return pieces ? HttpStatus.LENGTH_REQUIRED : null;
   }
 
   /** Why a new slideshow's upload isn't taken, or {@code null}; nothing else uploads. */

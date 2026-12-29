@@ -128,7 +128,15 @@ the machines, marked below.
   is in the log.
 - An uploaded recording or photo that is text is refused: to ffmpeg a text file can be a
   playlist, a list of other files and addresses to read in its place. ffmpeg may open local
-  files only for the file it reads first (`-protocol_whitelist file,pipe`).
+  files only for the file it reads first (`-protocol_whitelist file,pipe`). A file that begins
+  like such a list (`ffconcat`, `#EXTM3U`, or anything in angle brackets) is refused as well,
+  however it is dressed up as not being text.
+- A recording (an upload or one from a link) longer than `music-maker.max-recording-seconds`
+  (1200: 20 minutes) is refused with a sentence saying so; no more than that is converted.
+- A request that is not an upload carries at most 64 KB (`music-maker.max-body-bytes`), and so
+  do the text fields of an upload together; more is a 413.
+- The log holds ids, counts and lengths, not titles, descriptions or what a recording says.
+  (The one exception is the safety check's own sentence about what it refused.)
 - Uploads left by an earlier run (`shows/tmp`) are removed at a start.
 
 ## Covers and slideshows
@@ -195,7 +203,10 @@ Since cluster-build#51 (`Safety`, `ReportController`, on app-commons' `SafetyChe
 - **Checked, from outside the home network only.** What a visitor types (a song's answers, a
   slideshow's title and wishes, a gift's names and note, a new name, a word to hear sung) is read
   by the router's `fast` model before anything is made and before the day's share is used. The
-  lyrics the song model writes from it are read too, before the song is sung. Every photo sent for
+  lyrics the song model writes from it are read too, before the song is sung. So is the name a
+  visitor makes things under (it is shown beside them: "by Ann"), before a song or slideshow is
+  started under it, and a slideshow's title when it was not typed but taken from a file's name,
+  from where a link ended up after its redirects, or from Apple Music. Every photo sent for
   a slideshow and every picture painted (covers, slides) is looked at by the router's `vision`
   model. Sexual content, graphic violence, hate and anything that puts a child at risk are
   refused with a sentence saying so; a check that can't be made refuses too. A recording a visitor
@@ -281,11 +292,12 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 | `SongStore` | `<id>.mp3` and `<id>.json` in `music-maker.songs-dir`. Keeps `music-maker.max-songs` (100, everyone's together); `FairShare` starts no song there is no room for. Renames and removes a song. |
 | `SongController` | `/api/choices`, `POST /api/songs`, `GET /api/songs` (with `by` and `mine`), `GET`, `PATCH` and `DELETE /api/songs/{id}`, `GET /api/songs/{id}/audio`, `GET /api/songs/{id}/cover`; for a song's maker, `GET /api/songs/{id}/answers` and `POST /api/songs/{id}/takes` ("Making a song again"). |
 | `LyricsPicture`, `LyricsPictureController` | A song's lyrics as a picture to print (1600x2000 PNG, the title under it): `GET /api/songs/{id}/lyrics/heart` sets them row by row inside a heart, in capitals, at the largest type that lets the whole song in, with little hearts filling what is left of the tip; `.../lyrics/spiral` winds them like a record's groove from the rim in to a red label. Drawn in Java2D when asked for (about a second for the heart), by no model, so every word is the song's own; nothing is kept. Where each word goes (`fill`, `wind`) is worked out apart from the drawing, from how wide the face sets a text at size 1, so it is tested without a font. The page shows it on a card under the song's lyrics (`lyricsCard` in `app.js`); a gift page shows the heart without being asked, and a gift that plays a slideshow has the card under the slideshow. |
-| `FairShare`, `Limits`, `WriteGuard` | What a visitor from outside may make ("A fair share for visitors"): `FairShare` decides, `Limits` are its settings, and `WriteGuard` is the filter that asks it before a request's body is read. |
+| `FairShare`, `Limits`, `WriteGuard` | What a visitor from outside may make ("A fair share for visitors"): `FairShare` decides, `Limits` are its settings, and `WriteGuard` is the filter that asks it before a request's body is read. `WriteGuard` also refuses, unread, a body that is not an upload and is larger than `music-maker.max-body-bytes` (64 KB; 413, or 411 for one sent in pieces without a length); the text fields beside a slideshow's files are held to the same size by Tomcat (`server.tomcat.max-http-form-post-size`, also a 413). |
+| `NoSniff` | Sends `X-Content-Type-Options: nosniff` with every answer. |
 | `Shelf`, `Keep`, `DemoUse` | "Open for demonstrations": `Shelf` knows which outside songs and slideshows may give way or are past their time and sweeps them every hour; `Keep` and `DemoUse` are the settings. The demo address, the day's share and the browser's work are asked for by `FairShare` and `WriteGuard`. |
 | `Makers` | Who made each song and slideshow, and so who may rename or delete it: the visitor of the current request (key, name, whether it came straight from the home network), a file per creation, and which of a maker's own give way to a new one. |
 | `ArtClient` | The router's `POST /v1/images/art`: a slide (1280x720) or a cover (1024x1024) from a prompt, PNG out. |
-| `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
+| `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. The recording is sent from its file, not from a copy in memory. |
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture, and first who the people are and how they look at each time shown. Both answers are JSON of a set shape (`output_config.format`), which the router answers on its structured-output path: the system message is used, and the chat route's memory, knowledge base and web tools are not. A numbered list is still read if JSON doesn't come. |
 | `OllamaChat` | Asks the lyrics model directly, through the router's gateway to its Ollama node (`/ollama/ultra128/api/chat`): the rules as the system message, the song's answers as the question, the model's real name with the router's `num_ctx` and thinking level for it. Lyrics are not asked on the router's chat routes: those run a keyword step before any model, and answers such as "make her laugh, she loves that picture of us" read like a request to paint, so the reply was a picture's address in place of lyrics. |
@@ -295,7 +307,7 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 | `Shared` | Makes Music Maker's beans from the shared library (`net.blantz:app-commons`): `Makers`, and the `GuardedFetcher` that downloads a slideshow's recording from a link: public `http(s)` addresses only, every redirect checked, at most 100 MB. |
 | `GiftController`, `GiftStore`, `Gift` | Gift pages: `POST /api/gifts` (song, optional slideshow, from, note) and `GET /api/gifts/{id}` (what the page shows). |
 | `Timeline` | Which picture shows when: equal segments, a one-second fade, pictures repeating so none stays much over 12 seconds (30 for painted ones, so those are normally seen once, in the words' order); each zooms in or out or pans, differently each time round. The page and the video both follow it. |
-| `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. |
+| `Media`, `Commands` | The ffmpeg and ffprobe calls: audio to MP3, pictures to JPEG, cover into the MP3, the slideshow video. A visitor's file is refused before ffmpeg sees it when it is text or begins like a list of other sources (`ffconcat`, `#EXTM3U`, anything in angle brackets); ffmpeg opens local files only for it, and only as the kinds `music-maker.ffmpeg-formats` names when that is set (blank for now, see `application.properties`). |
 | `frontend/` | The page (vanilla JS, Vite, Vitest): `src/app.js` is the landing page and the song's questions (`STEPS` is the list of pages), `src/show.js` the slideshow's questions (`PAGES`) and player, `src/gift.js` the gift pages, `src/ui.js` what they share (panels, relative paths, the maker's key and name, the lists' rows with rename and delete). Answers and a song or slideshow in progress are kept in `localStorage`, so a reload carries on. Spock's palette and typefaces. |
 
 ## Tuning how good the songs are

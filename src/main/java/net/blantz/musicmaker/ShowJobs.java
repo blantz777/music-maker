@@ -68,6 +68,27 @@ public class ShowJobs {
   static final String NO_AUDIO =
       "That audio file couldn't be read. Please try an MP3, M4A or WAV file.";
 
+  /** A recording that is longer than a slideshow is made for. */
+  static final class TooLong extends IOException {
+    private static final long serialVersionUID = 1L;
+
+    private final String sentence;
+
+    TooLong(final long seconds) {
+      this("That recording is longer than " + seconds / 60 + " minutes. Please use a shorter one.");
+    }
+
+    private TooLong(final String sentence) {
+      super(sentence);
+      this.sentence = sentence;
+    }
+
+    /** What to tell the maker. */
+    String sentence() {
+      return sentence;
+    }
+  }
+
   /** Shown when none of the photos can be read. */
   static final String NO_PHOTOS =
       "None of those photos could be read. Please try JPEG or PNG files.";
@@ -425,12 +446,16 @@ public class ShowJobs {
         Files.copy(songs.file(song.get().id(), "mp3"), audio, StandardCopyOption.REPLACE_EXISTING);
         if (title.isEmpty()) title = song.get().title();
       } else if (request.audio() != null) {
-        media.writeMp3(request.audio(), audio);
+        // A second past the longest a slideshow is made for, so that a longer one shows as such.
+        media.writeMp3(request.audio(), audio, props.maxRecordingSeconds() + 1);
       } else {
         throw new IOException("no audio was given");
       }
       if (title.isEmpty()) title = "Slideshow";
       final double seconds = media.seconds(audio);
+      if (song.isEmpty() && seconds > props.maxRecordingSeconds()) {
+        throw new TooLong(props.maxRecordingSeconds());
+      }
       final boolean painted = request.photos().isEmpty();
       error = painted ? NO_ART : NO_PHOTOS;
       final Pictures pictures =
@@ -452,12 +477,15 @@ public class ShowJobs {
       final Instant now = clock.instant();
       store.save(new Show(id, title, song.map(Song::id).orElse(""), seconds, slides, painted, now));
       jobs.put(id, new Job(id, Stage.DONE, title, slides, slides, null, now));
-      log.info("ShowJobs: {} done, \"{}\", {} pictures, {} s", id, title, slides, (int) seconds);
+      // Not its title: what a visitor typed stays out of the log.
+      log.info("ShowJobs: {} done, {} pictures, {} s", id, slides, (int) seconds);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       fail(id, title, error, e);
     } catch (Safety.Refused e) {
       // A photo or a painted picture can't be shown: nothing is kept, and the maker is told why.
+      fail(id, title, e.sentence(), e);
+    } catch (TooLong e) {
       fail(id, title, e.sentence(), e);
     } catch (Exception e) {
       fail(id, title, error, e);
@@ -567,8 +595,10 @@ public class ShowJobs {
   private String heard(final String id, final Path audio) throws InterruptedException {
     try {
       final String words = transcriber.words(audio);
-      if (words.split("\\s+").length >= FEWEST_WORDS) return words;
-      log.info("ShowJobs: {} has no words to go by (heard \"{}\")", id, words);
+      final int count = words.isBlank() ? 0 : words.split("\\s+").length;
+      if (count >= FEWEST_WORDS) return words;
+      // How many, not which: what a recording says stays out of the log.
+      log.info("ShowJobs: {} has no words to go by ({} heard)", id, count);
     } catch (IOException e) {
       log.warn("ShowJobs: {} couldn't be listened to -- {}", id, e.toString());
     }

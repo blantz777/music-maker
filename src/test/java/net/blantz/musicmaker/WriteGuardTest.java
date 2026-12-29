@@ -61,6 +61,44 @@ class WriteGuardTest {
   }
 
   @Test
+  void aBodyThatIsNotAnUploadAndLargerThanThePageEverSendsIsRefusedUnread() throws Exception {
+    final MockHttpServletRequest large = outside("POST", "/api/gifts", KEY);
+    large.setContentType("application/json");
+    large.setContent(new byte[(int) WriteGuard.MAX_BODY_BYTES + 1]);
+    final MockHttpServletResponse refused = sent(large);
+    assertThat(refused.getStatus()).isEqualTo(413);
+    assertThat(refused.getContentAsString())
+        .isEqualTo("{\"error\":\"" + WriteGuard.TOO_LARGE + "\"}");
+    // In pieces, without a length: nothing the page sends.
+    final MockHttpServletRequest pieces = new MockHttpServletRequest("PATCH", "/api/songs/x");
+    pieces.addHeader("Transfer-Encoding", "chunked");
+    final MockHttpServletResponse unsized = sent(pieces);
+    assertThat(unsized.getStatus()).isEqualTo(411);
+    assertThat(unsized.getContentAsString())
+        .isEqualTo("{\"error\":\"" + WriteGuard.NO_LENGTH + "\"}");
+    // Exactly the limit, no body at all, and an upload of any size go on.
+    final MockHttpServletRequest fits = new MockHttpServletRequest("POST", "/api/gifts");
+    fits.setContentType("application/json");
+    fits.setContent(new byte[(int) WriteGuard.MAX_BODY_BYTES]);
+    final MockHttpServletRequest upload = new MockHttpServletRequest("POST", "/api/shows");
+    upload.setContentType("Multipart/Form-Data; boundary=x");
+    upload.setContent(new byte[(int) WriteGuard.MAX_BODY_BYTES + 1]);
+    upload.addHeader("Transfer-Encoding", "chunked");
+    for (final MockHttpServletRequest fine :
+        List.of(fits, new MockHttpServletRequest("DELETE", "/api/songs/x"), upload)) {
+      assertThat(sent(fine).getStatus()).isEqualTo(200);
+    }
+    // The setting decides how large.
+    final WriteGuard small =
+        new WriteGuard(new FairShare(makers, limits, () -> 0L, () -> ""), shows, store, limits, 10);
+    final MockHttpServletRequest eleven = new MockHttpServletRequest("POST", "/api/gifts");
+    eleven.setContent(new byte[11]);
+    final MockHttpServletResponse response = new MockHttpServletResponse();
+    small.doFilter(eleven, response, new MockFilterChain());
+    assertThat(response.getStatus()).isEqualTo(413);
+  }
+
+  @Test
   void fromOutsideThingsAreMadeOnlyThroughTheDemoAddress() throws Exception {
     final MockHttpServletRequest plain = new MockHttpServletRequest("POST", "/api/songs");
     plain.addHeader("X-Forwarded-For", "203.0.113.7");

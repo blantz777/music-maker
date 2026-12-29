@@ -103,8 +103,9 @@ export async function openGift(id) {
   opened = id
   let gift = null
   try {
-    const res = await fetch(api(`api/gifts/${encodeURIComponent(id)}`))
-    if (res.ok) gift = await res.json()
+    // No id: a link's that was not one (see linked()); nothing is asked for, and the gift is gone.
+    const res = id ? await fetch(api(`api/gifts/${encodeURIComponent(id)}`)) : null
+    if (res?.ok) gift = await res.json()
   } catch { /* told below */ }
   el('gift-card').classList.toggle('hidden', !gift)
   el('gift-gone').classList.toggle('hidden', Boolean(gift))

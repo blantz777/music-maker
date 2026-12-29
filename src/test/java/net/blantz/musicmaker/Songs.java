@@ -202,6 +202,8 @@ final class Songs {
         "/opt/homebrew/bin/ffmpeg",
         "/opt/homebrew/bin/ffprobe",
         whisperUrl,
-        2);
+        2,
+        600,
+        "");
   }
 }

@@ -124,7 +124,7 @@ public class SongController {
     if (problem != null) return ResponseEntity.badRequest().body(Map.of("error", problem));
     // What a visitor from outside typed is read before anything is made of it (cluster-build#51),
     // and before the day's share is asked for, so that refused words use none of it.
-    final String unfit = safety.words(typed(request));
+    final String unfit = unfit(typed(request));
     if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     return start(request, null);
   }
@@ -187,9 +187,18 @@ public class SongController {
     final Lyrics lyrics =
         new Lyrics(title.isEmpty() ? song.title() : title, typed.isEmpty() ? song.lyrics() : typed);
     final String custom = Catalog.style(request.style()).isPresent() ? "" : request.style();
-    final String unfit = safety.words(lyrics.title(), lyrics.text(), custom);
+    final String unfit = unfit(lyrics.title(), lyrics.text(), custom);
     if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
     return start(request, lyrics);
+  }
+
+  /**
+   * Why a song can't be made of these words, or under the name its maker goes by (it is shown
+   * beside the song); {@code null} when both are fine.
+   */
+  private @Nullable String unfit(final String... words) {
+    final String unfit = safety.words(words);
+    return unfit != null ? unfit : safety.makerName();
   }
 
   private static String or(final @Nullable String given) {

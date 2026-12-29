@@ -111,19 +111,30 @@ public class Media {
    * @throws InterruptedException if the wait is interrupted
    */
   public void writeMp3(final Path in, final Path mp3) throws IOException, InterruptedException {
+    writeMp3(in, mp3, 0);
+  }
+
+  /**
+   * As {@link #writeMp3(Path, Path)}, writing no more than the recording's first {@code seconds}: a
+   * recording that is far too long is not converted to its end only to be refused.
+   *
+   * @param in the audio as uploaded
+   * @param mp3 the file to write
+   * @param seconds the most that is written
+   * @throws IOException if ffmpeg can't read it
+   * @throws InterruptedException if the wait is interrupted
+   */
+  public void writeMp3(final Path in, final Path mp3, final long seconds)
+      throws IOException, InterruptedException {
     refuseText(in);
-    ffmpeg(
-        QUICK,
-        "-i",
-        in.toString(),
-        "-vn",
-        "-c:a",
-        "libmp3lame",
-        "-q:a",
-        "2",
-        "-f",
-        "mp3",
-        mp3.toString());
+    ffmpeg(QUICK, true, mp3Args(in, mp3, seconds).toArray(String[]::new));
+  }
+
+  private static List<String> mp3Args(final Path in, final Path mp3, final long seconds) {
+    final List<String> args = new ArrayList<>(List.of("-i", in.toString()));
+    if (seconds > 0) args.addAll(List.of("-t", Long.toString(seconds)));
+    args.addAll(List.of("-vn", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3", mp3.toString()));
+    return args;
   }
 
   /**
@@ -143,6 +154,7 @@ public class Media {
     try {
       ffmpeg(
           QUICK,
+          true,
           "-i",
           in.toString(),
           "-vf",
@@ -160,6 +172,7 @@ public class Media {
       try {
         ffmpeg(
             QUICK,
+            true,
             "-i",
             in.toString(),
             "-filter_complex",
@@ -378,17 +391,58 @@ public class Media {
     return read > 0;
   }
 
+  /**
+   * Whether a file begins the way a list of other sources does: ffmpeg's own list ({@code
+   * ffconcat}), a playlist ({@code #EXTM3U}) or anything in angle brackets (a streaming manifest, a
+   * web page), after a byte order mark and white space. {@link #text} alone doesn't catch these:
+   * one control character in a comment makes such a file "not text", and ffmpeg reads it all the
+   * same. No recording or picture this app takes begins like this.
+   *
+   * @param file the file
+   * @return true if it does; false for a file that can't be read (ffmpeg says what is wrong)
+   */
+  static boolean script(final Path file) {
+    final byte[] head = new byte[HEAD];
+    int read;
+    try (InputStream in = Files.newInputStream(file)) {
+      read = in.readNBytes(head, 0, HEAD);
+    } catch (IOException e) {
+      return false;
+    }
+    int at = 0;
+    // A byte order mark (UTF-8), then white space and the zero bytes of a wider encoding.
+    if (read >= 3 && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB) at = 3;
+    while (at < read && (head[at] == 0 || Character.isWhitespace(head[at]))) at++;
+    final String start =
+        new String(head, at, read - at, java.nio.charset.StandardCharsets.ISO_8859_1)
+            .toLowerCase(Locale.ROOT);
+    return start.startsWith("ffconcat") || start.startsWith("#extm3u") || start.startsWith("<");
+  }
+
   private static void refuseText(final Path in) throws IOException {
     if (text(in)) throw new IOException(in.getFileName() + " is text, not a recording or picture");
+    if (script(in)) {
+      throw new IOException(in.getFileName() + " is a list of sources, not a recording or picture");
+    }
   }
 
   private void ffmpeg(final Duration timeout, final String... args)
+      throws IOException, InterruptedException {
+    ffmpeg(timeout, false, args);
+  }
+
+  /** As above; {@code visitors} says the first input is a file a visitor sent. */
+  private void ffmpeg(final Duration timeout, final boolean visitors, final String... args)
       throws IOException, InterruptedException {
     // The first input is the visitor's file wherever there is one: it may open local files and
     // nothing else (no web address, no list of other sources).
     final List<String> command =
         new ArrayList<>(
             List.of(props.ffmpeg(), "-y", "-v", "error", "-protocol_whitelist", PROTOCOLS));
+    if (visitors && !props.ffmpegFormats().isBlank()) {
+      // And, where the setting names them, only as one of these kinds of file.
+      command.addAll(List.of("-format_whitelist", props.ffmpegFormats().strip()));
+    }
     command.addAll(List.of(args));
     final Commands.Result result = commands.run(command, timeout);
     if (result.exit() != 0) {

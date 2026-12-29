@@ -15,14 +15,12 @@
  */
 package net.blantz.musicmaker;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
@@ -69,21 +67,24 @@ public class Transcriber {
    */
   public String words(final Path audio) throws IOException, InterruptedException {
     final String boundary = "MusicMaker" + UUID.randomUUID().toString().replace("-", "");
-    final ByteArrayOutputStream body = new ByteArrayOutputStream();
-    body.write(
-        ("--"
-                + boundary
-                + "\r\nContent-Disposition: form-data; name=\"audio_file\"; filename=\"audio.mp3\""
-                + "\r\nContent-Type: application/octet-stream\r\n\r\n")
-            .getBytes(StandardCharsets.UTF_8));
-    body.write(Files.readAllBytes(audio));
-    body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+    final String head =
+        "--"
+            + boundary
+            + "\r\nContent-Disposition: form-data; name=\"audio_file\"; filename=\"audio.mp3\""
+            + "\r\nContent-Type: application/octet-stream\r\n\r\n";
+    // The recording is sent from its file, not from a copy of it in memory.
+    final HttpRequest.BodyPublisher body =
+        HttpRequest.BodyPublishers.concat(
+            HttpRequest.BodyPublishers.ofString(head, StandardCharsets.UTF_8),
+            HttpRequest.BodyPublishers.ofFile(audio),
+            HttpRequest.BodyPublishers.ofString(
+                "\r\n--" + boundary + "--\r\n", StandardCharsets.UTF_8));
     final HttpResponse<String> res =
         http.send(
             HttpRequest.newBuilder(URI.create(props.whisperUrl() + ASR))
                 .timeout(Duration.ofSeconds(props.whisperTimeoutSeconds()))
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray()))
+                .POST(body)
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     if (res.statusCode() != 200) {

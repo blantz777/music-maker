@@ -7,7 +7,8 @@
 // this service's own /api. Slideshows are in show.js.
 
 import {
-  api, busy, by, clock, deleting, el, escHtml, keeping, maker, makerName, panel, proved, renaming, reportRow,
+  api, busy, by, clock, deleting, el, escHtml, keeping, linked, maker, makerName, panel, proved, renaming,
+  reportRow,
   reportedMark, reporting, rest, row, setMakerName, showError, sleep, visiting,
 } from './ui.js'
 import { openGift, openGiftForm, startGifts } from './gift.js'
@@ -318,7 +319,7 @@ async function poll(id) {
   while (mine === run) {
     let job = null
     try {
-      const res = await fetch(api(`api/songs/${id}`))
+      const res = await fetch(api(`api/songs/${encodeURIComponent(id)}`))
       if (res.status === 404) return failed('That song is gone. Please make it again.')
       if (res.ok) job = await res.json()
     } catch { /* counted below */ }
@@ -613,7 +614,7 @@ export async function start() {
   })
   // A gift's link: the page is the gift, not the wizard.
   const gift = new URLSearchParams(window.location.search).get('gift')
-  if (gift) return openGift(gift)
+  if (gift) return openGift(linked(gift))
   deleting(el('earlier-list'), 'api/songs', loadEarlier)
   renaming(el('earlier-list'), 'api/songs', loadEarlier)
   el('earlier-list').addEventListener('click', e => {
@@ -635,7 +636,7 @@ export async function start() {
   await shows
   // A slideshow's link: the page opens on it.
   const shared = new URLSearchParams(window.location.search).get('show')
-  if (shared && !await openKept(shared)) {
+  if (shared && !await openKept(linked(shared))) {
     showError('That slideshow isn’t here any more. Ask whoever sent the link for a new one.')
   }
   const pending = load(PENDING_KEY)

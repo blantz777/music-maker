@@ -16,7 +16,7 @@ const SHOW = {
   timeline: [{ slide: 0, start: 0, seconds: 28, move: 0 }],
 }
 const GIFT = {
-  id: 'g1', to: 'Dana', from: 'Brian', note: 'Happy birthday!', title: 'Dana’s Day',
+  id: '11111111-2222-3333-4444-555555555555', to: 'Dana', from: 'Brian', note: 'Happy birthday!', title: 'Dana’s Day',
   songId: 'song-1', showId: '',
 }
 const ROUTES = {
@@ -46,7 +46,7 @@ afterEach(() => {
 
 describe('sending a song as a gift', () => {
   it('offers the song alone or with one of its own slideshows, and makes the link', async () => {
-    const { fetchMock } = await giftForm({ 'POST /api/gifts': reply({ id: 'g1' }, { status: 201 }) })
+    const { fetchMock } = await giftForm({ 'POST /api/gifts': reply({ id: '11111111-2222-3333-4444-555555555555' }, { status: 201 }) })
     expect(visible('panel-giftform')).toBe(true)
     expect(text('gift-song')).toContain('“Dana’s Day”')
     expect(choices().map(c => c.textContent)).toEqual([
@@ -68,14 +68,14 @@ describe('sending a song as a gift', () => {
     })
     expect(visible('gift-form')).toBe(false)
     expect(visible('gift-made')).toBe(true)
-    expect($('gift-link').value).toBe(`${window.location.origin}/?gift=g1`)
+    expect($('gift-link').value).toBe(`${window.location.origin}/?gift=11111111-2222-3333-4444-555555555555`)
     expect($('gift-open').getAttribute('href')).toBe($('gift-link').value)
     expect(text('gift-hint')).toContain('someone on your home network')
   })
 
   it('says until when the gift plays when the song was made from outside', async () => {
     await giftForm({
-      'POST /api/gifts': reply({ id: 'g1', until: '2027-01-15T12:00:00Z' }, { status: 201 }),
+      'POST /api/gifts': reply({ id: '11111111-2222-3333-4444-555555555555', until: '2027-01-15T12:00:00Z' }, { status: 201 }),
     })
     $('gift-form').requestSubmit()
     await flush()
@@ -84,17 +84,17 @@ describe('sending a song as a gift', () => {
 
   it('gives the public link when Music Maker has a public address', async () => {
     await giftForm({
-      'POST /api/gifts': reply({ id: 'g1', link: 'https://example.com/music/?gift=g1' }, { status: 201 }),
+      'POST /api/gifts': reply({ id: '11111111-2222-3333-4444-555555555555', link: 'https://example.com/music/?gift=11111111-2222-3333-4444-555555555555' }, { status: 201 }),
     })
     submit()
     await flush()
-    expect($('gift-link').value).toBe('https://example.com/music/?gift=g1')
-    expect($('gift-open').getAttribute('href')).toBe('https://example.com/music/?gift=g1')
+    expect($('gift-link').value).toBe('https://example.com/music/?gift=11111111-2222-3333-4444-555555555555')
+    expect($('gift-open').getAttribute('href')).toBe('https://example.com/music/?gift=11111111-2222-3333-4444-555555555555')
     expect(text('gift-hint')).toBe('Send them this link. It opens for anyone who has it, wherever they are; no sign-in is needed.')
   })
 
   it('copies the link, or selects it where there is no clipboard', async () => {
-    await giftForm({ 'POST /api/gifts': reply({ id: 'g1' }, { status: 201 }) })
+    await giftForm({ 'POST /api/gifts': reply({ id: '11111111-2222-3333-4444-555555555555' }, { status: 201 }) })
     submit()
     await flush()
     const writeText = vi.fn(() => Promise.resolve())
@@ -164,11 +164,20 @@ describe('sending a song as a gift', () => {
 
 describe('opening a gift', () => {
   const open = async (gift, routes = {}) => {
-    window.history.pushState({}, '', '/?gift=g1')
-    const page = await boot({ ...ROUTES, 'GET /api/gifts/g1': gift, ...routes })
+    window.history.pushState({}, '', '/?gift=11111111-2222-3333-4444-555555555555')
+    const page = await boot({ ...ROUTES, 'GET /api/gifts/11111111-2222-3333-4444-555555555555': gift, ...routes })
     await flush()
     return page
   }
+
+  it('asks for nothing, and says the gift is gone, when the link’s id is not one the server makes', async () => {
+    window.history.pushState({}, '', '/?gift=..%2Fsongs%2Fx')
+    const { fetchMock } = await boot({ ...ROUTES })
+    await flush()
+    expect(visible('gift-gone')).toBe(true)
+    expect(visible('gift-card')).toBe(false)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('songs/x'))).toBe(false)
+  })
 
   it('shows who it is for and from with the note, then plays the song', async () => {
     await open(reply(GIFT))
@@ -239,12 +248,12 @@ describe('opening a gift', () => {
   })
 
   it('says until when it plays, or nothing for a gift that stays', async () => {
-    const GIFT = { id: 'g1', to: 'Dana', from: 'Brian', note: '', title: 'T', songId: 'song-1', showId: '' }
-    await boot({ 'GET /api/gifts/g1': [reply({ ...GIFT, until: '2027-01-15T12:00:00Z' }), reply(GIFT)] })
+    const GIFT = { id: '11111111-2222-3333-4444-555555555555', to: 'Dana', from: 'Brian', note: '', title: 'T', songId: 'song-1', showId: '' }
+    await boot({ 'GET /api/gifts/11111111-2222-3333-4444-555555555555': [reply({ ...GIFT, until: '2027-01-15T12:00:00Z' }), reply(GIFT)] })
     const { openGift } = await import('../src/gift.js')
-    await openGift('g1')
+    await openGift('11111111-2222-3333-4444-555555555555')
     expect(text('gift-until')).toBe('This gift plays until January 15.')
-    await openGift('g1')
+    await openGift('11111111-2222-3333-4444-555555555555')
     expect(text('gift-until')).toBe('')
   })
 
@@ -259,15 +268,15 @@ describe('opening a gift', () => {
 
 describe('reporting a gift page', () => {
   const open = async (gift, routes = {}) => {
-    window.history.pushState({}, '', '/?gift=g1')
-    const page = await boot({ ...ROUTES, 'GET /api/gifts/g1': reply(gift), ...routes })
+    window.history.pushState({}, '', '/?gift=11111111-2222-3333-4444-555555555555')
+    const page = await boot({ ...ROUTES, 'GET /api/gifts/11111111-2222-3333-4444-555555555555': reply(gift), ...routes })
     await flush()
     return page
   }
 
   it('hides the gift at once and says so', async () => {
     vi.spyOn(window, 'prompt').mockReturnValue(' not for me ')
-    const { fetchMock } = await open(GIFT, { 'POST /api/gifts/g1/report': reply(null, { status: 204 }) })
+    const { fetchMock } = await open(GIFT, { 'POST /api/gifts/11111111-2222-3333-4444-555555555555/report': reply(null, { status: 204 }) })
     expect(visible('btn-gift-report')).toBe(true)
     expect(text('btn-gift-report')).toBe('Report or remove this gift page')
     expect(visible('gift-reported')).toBe(false)
@@ -275,7 +284,7 @@ describe('reporting a gift page', () => {
     $('btn-gift-report').click()
     await flush()
     expect(window.prompt).toHaveBeenCalledWith('Why should this gift page be removed? You can leave this empty.')
-    const sent = calls(fetchMock, 'POST', '/api/gifts/g1/report')
+    const sent = calls(fetchMock, 'POST', '/api/gifts/11111111-2222-3333-4444-555555555555/report')
     expect(sent).toHaveLength(1)
     expect(JSON.parse(sent[0][1].body)).toEqual({ reason: 'not for me' })
     expect(visible('gift-card')).toBe(false)
@@ -286,7 +295,7 @@ describe('reporting a gift page', () => {
 
   it('says so when it couldn’t be reported, and keeps the gift on the page', async () => {
     vi.spyOn(window, 'prompt').mockReturnValue('')
-    await open(GIFT, { 'POST /api/gifts/g1/report': reply(null, { status: 500 }) })
+    await open(GIFT, { 'POST /api/gifts/11111111-2222-3333-4444-555555555555/report': reply(null, { status: 500 }) })
     $('btn-gift-report').click()
     await flush()
     expect(text('error-box')).toBe('⚠ The gift page couldn’t be reported. Please try again.')
@@ -295,7 +304,7 @@ describe('reporting a gift page', () => {
 
   it('shows the owner a reported gift page marked, to put back', async () => {
     const { fetchMock } = await open({ ...GIFT, reported: 'true' }, {
-      'DELETE /api/gifts/g1/report': [new TypeError('down'), reply(null, { status: 204 })],
+      'DELETE /api/gifts/11111111-2222-3333-4444-555555555555/report': [new TypeError('down'), reply(null, { status: 204 })],
     })
     expect(visible('btn-gift-report')).toBe(false)
     expect(visible('gift-reported')).toBe(true)
@@ -305,7 +314,7 @@ describe('reporting a gift page', () => {
     expect(text('error-box')).toBe('⚠ The gift page couldn’t be put back. Please try again.')
     $('btn-gift-restore').click()
     await flush()
-    expect(calls(fetchMock, 'DELETE', '/api/gifts/g1/report')).toHaveLength(2)
+    expect(calls(fetchMock, 'DELETE', '/api/gifts/11111111-2222-3333-4444-555555555555/report')).toHaveLength(2)
     expect(visible('btn-gift-restore')).toBe(false)
     expect(visible('gift-reported')).toBe(false)
     expect(visible('btn-gift-report')).toBe(true)

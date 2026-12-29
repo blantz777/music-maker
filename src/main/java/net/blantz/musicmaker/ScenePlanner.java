@@ -350,7 +350,6 @@ public class ScenePlanner {
                     + words.substring(0, Math.min(words.length(), CAST_WORDS_MAX)),
                 props.scenesMaxTokens(),
                 CAST_SCHEMA));
-    LOG.info("cast for \"{}\": {}", wishes, answer);
     final List<Time> times = new ArrayList<>();
     // What was last said of each person beside the age, for a later time that gives the age only.
     final Map<String, String> kept = new HashMap<>();
@@ -370,6 +369,12 @@ public class ScenePlanner {
       }
       if (!people.isEmpty()) times.add(new Time(time.path("when").asText("").strip(), people));
     }
+    // How much, not what: a visitor's description and the model's answer stay out of the log.
+    LOG.info(
+        "cast: {} characters described, {} characters answered, {} times",
+        wishes.length(),
+        answer.length(),
+        times.size());
     return described ? times : List.of();
   }
 

@@ -267,7 +267,7 @@ public class SongJobs {
       jobs.put(id, new Job(id, Stage.DONE, lyrics.title(), lyrics.text(), null, now));
       if (look != null) covers.start(song, true);
       else covers.start(song);
-      log.info("SongJobs: {} done, \"{}\", {} bytes", id, lyrics.title(), mp3.length);
+      log.info("SongJobs: {} done, {} bytes", id, mp3.length);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       fail(id, stage, lyrics, e);

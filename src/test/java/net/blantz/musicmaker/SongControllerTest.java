@@ -346,6 +346,42 @@ class SongControllerTest {
     return new SafetyCheck.Verdict(state, List.of(found), "note");
   }
 
+  /** Makes the request being answered one from a browser whose maker goes by {@code name}. */
+  private static void named(final String name) {
+    final org.springframework.mock.web.MockHttpServletRequest request =
+        new org.springframework.mock.web.MockHttpServletRequest();
+    request.addHeader(
+        net.blantz.appcommons.Makers.NAME_HEADER,
+        java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8));
+    org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+        new org.springframework.web.context.request.ServletRequestAttributes(request));
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void noRequest() {
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void aNameThatCantBeUsedStartsNoSongAndNoOtherTake() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    when(reader.words("Rude Name")).thenReturn(verdict(SafetyCheck.State.REFUSED, "hate"));
+    named("Rude Name");
+    final ResponseEntity<Map<String, String>> refused = controller.create(Songs.dana());
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.NAME_REFUSED));
+    when(store.find("s1")).thenReturn(Optional.of(kept));
+    when(makers.may("s1")).thenReturn(true);
+    final ResponseEntity<Map<String, String>> take =
+        controller.take("s1", new SongController.Take("New", "Hello", null, null, null));
+    assertThat(take.getStatusCode().value()).isEqualTo(400);
+    assertThat(take.getBody()).isEqualTo(Map.of("error", Safety.NAME_REFUSED));
+    org.mockito.Mockito.verifyNoInteractions(jobs);
+    org.mockito.Mockito.verify(makers, org.mockito.Mockito.never())
+        .claim(org.mockito.ArgumentMatchers.any());
+  }
+
   private static String[] anyWords() {
     return org.mockito.ArgumentMatchers.any(String[].class);
   }

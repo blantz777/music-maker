@@ -295,7 +295,7 @@ async function poll(id) {
   while (mine === run) {
     let job = null
     try {
-      const res = await fetch(api(`api/shows/${id}`))
+      const res = await fetch(api(`api/shows/${encodeURIComponent(id)}`))
       if (res.status === 404) return formError('That slideshow is gone. Please make it again.')
       if (res.ok) job = await res.json()
     } catch { /* counted below */ }
@@ -384,8 +384,9 @@ async function watchVideo(id) {
 
 export async function openKept(id) {
   try {
-    const res = await fetch(api(`api/shows/${id}`))
-    if (!res.ok) throw new Error()
+    // No id: a link's that was not one (see linked()); nothing is asked for.
+    const res = id ? await fetch(api(`api/shows/${encodeURIComponent(id)}`)) : null
+    if (!res?.ok) throw new Error()
     const job = await res.json()
     if (job.stage !== 'DONE') throw new Error()
     openShow(job)

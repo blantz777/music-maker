@@ -627,6 +627,71 @@ class ShowControllerTest {
     return new net.blantz.appcommons.SafetyCheck.Verdict(state, List.of(), "note");
   }
 
+  /** Makes the request being answered one from a browser whose maker goes by {@code name}. */
+  private static void named(final String name) {
+    final org.springframework.mock.web.MockHttpServletRequest request =
+        new org.springframework.mock.web.MockHttpServletRequest();
+    request.addHeader(
+        net.blantz.appcommons.Makers.NAME_HEADER,
+        java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8));
+    org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+        new org.springframework.web.context.request.ServletRequestAttributes(request));
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void noRequest() {
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void aNameThatCantBeUsedStartsNoSlideshow() throws Exception {
+    visiting(net.blantz.appcommons.SafetyCheck.State.OK);
+    when(reader.words("Rude Name"))
+        .thenReturn(verdict(net.blantz.appcommons.SafetyCheck.State.REFUSED));
+    named("Rude Name");
+    final ResponseEntity<Map<String, String>> refused =
+        controller.create("T", "", file("memo.m4a", 1), "", null);
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.NAME_REFUSED));
+    org.mockito.Mockito.verifyNoInteractions(jobs);
+    verify(makers, never()).claim(any());
+    assertThat(dir.resolve("tmp")).doesNotExist();
+  }
+
+  @Test
+  void aTitleThatWasNotTypedIsReadAsItWillBeShown() throws Exception {
+    visiting(net.blantz.appcommons.SafetyCheck.State.OK);
+    // The link reads well; where its redirects end does not.
+    when(reader.words("Rude words"))
+        .thenReturn(verdict(net.blantz.appcommons.SafetyCheck.State.REFUSED));
+    when(fetcher.fetch(any(), any()))
+        .thenAnswer(
+            call -> {
+              Files.write(call.<Path>getArgument(1), new byte[] {7, 8});
+              return java.net.URI.create("https://cdn.example.com/Rude_words.mp3");
+            });
+    final ResponseEntity<Map<String, String>> refused =
+        controller.create(
+            "", "", null, "https://example.com/fine.mp3", "", List.of(file("a.jpg", 3)));
+    assertThat(refused.getStatusCode().value()).isEqualTo(400);
+    assertThat(refused.getBody()).isEqualTo(Map.of("error", Safety.WORDS_REFUSED));
+    verify(reader).words("", "", "https://example.com/fine.mp3");
+    verify(reader).words("Rude words");
+    verify(jobs, never()).submit(any(), org.mockito.ArgumentMatchers.anyBoolean());
+    // Neither the download nor the photo is kept.
+    try (java.util.stream.Stream<Path> left = Files.list(dir.resolve("tmp"))) {
+      assertThat(left).isEmpty();
+    }
+    // A song's slideshow with no title of its own has none to read, and a typed one was read.
+    controller.create("", SONG, null, "", "", null);
+    controller.create("Typed", SONG, null, "", "", null);
+    verify(reader, never()).words("");
+    verify(reader, never()).words("Typed");
+    // A file's name is read as the title it becomes.
+    controller.create("", "", file("My_memo.m4a", 1), "", null);
+    verify(reader).words("My memo");
+  }
+
   private void visiting(final net.blantz.appcommons.SafetyCheck.State state) throws Exception {
     when(makers.visiting()).thenReturn(true);
     when(reader.words(any(String[].class))).thenReturn(verdict(state));

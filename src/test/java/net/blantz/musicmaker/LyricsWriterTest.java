@@ -149,6 +149,17 @@ class LyricsWriterTest {
   }
 
   @Test
+  void aTitleTheModelRunsOnWithIsCutToTheLongestAMakerMayType() {
+    final Lyrics lyrics =
+        LyricsWriter.parse("Title:  " + "Day ".repeat(60) + "\n\n[Verse 1]\nHi", Songs.dana());
+    assertThat(lyrics.title())
+        .hasSize(ShowController.TITLE_MAX - 1)
+        .startsWith("Day Day")
+        .endsWith("Day");
+    assertThat(lyrics.text()).isEqualTo("[Verse 1]\nHi");
+  }
+
+  @Test
   void aMissingTitleIsNamedAfterTheRecipient() {
     assertThat(LyricsWriter.parse("[Verse 1]\nHi", Songs.dana()))
         .isEqualTo(new Lyrics("A Song for Dana", "[Verse 1]\nHi"));

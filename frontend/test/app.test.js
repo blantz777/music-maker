@@ -25,6 +25,10 @@ describe('helpers', () => {
   it('escapes HTML, formats the clock and survives a broken localStorage', async () => {
     const { app } = await boot()
     expect(app.escHtml('<a href="x">&</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;')
+    expect(app.escHtml("it's")).toBe('it&#39;s')
+    const { linked } = await import('../src/ui.js')
+    expect(linked('0f8fad5b-d9cb-469f-a165-70867728950e')).toBe('0f8fad5b-d9cb-469f-a165-70867728950e')
+    for (const not of ['../songs/x', 'g1', '', null, '0F8FAD5B-D9CB-469F-A165-70867728950E']) expect(linked(not)).toBe('')
     expect(app.clock(0)).toBe('0:00')
     expect(app.clock(65)).toBe('1:05')
     app.store('k', { a: 1 })

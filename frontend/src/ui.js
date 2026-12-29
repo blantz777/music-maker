@@ -21,8 +21,15 @@ export function api(path, base = document.baseURI) {
 export function escHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
+
+/**
+ * An id out of a link (`?show=`, `?gift=`) if it is one the server could have made, else ''. A
+ * link is whatever its sender wrote: anything else in an address the page then asks for could
+ * lead it to another path of the site.
+ */
+export const linked = id => (/^[0-9a-f-]{36}$/.test(id || '') ? id : '')
 
 /** "1:05" for 65 seconds. */
 export function clock(seconds) {

@@ -174,7 +174,11 @@ public class LyricsWriter {
   static Lyrics parse(final String answer, final SongRequest song) {
     final String plain = plain(answer);
     final Matcher m = TITLE.matcher(plain);
-    final String title = m.find() ? m.group(1) : "A Song for " + song.to();
+    // No longer than a title a maker may type: the model has been known to run on.
+    final String title =
+        m.find()
+            ? ShowController.clean(m.group(1), ShowController.TITLE_MAX)
+            : "A Song for " + song.to();
     final List<String> lines = new ArrayList<>();
     int room = 0;
     for (final String raw : plain.lines().toList()) {

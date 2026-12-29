@@ -72,6 +72,10 @@ public class Safety {
       "Those words can't be used here. Please change them and try again.";
   static final String WORDS_UNCHECKED =
       "The words couldn't be checked just now. Please try again in a few minutes.";
+  static final String NAME_REFUSED =
+      "That name can't be used here. Please change your name and try again.";
+  static final String NAME_UNCHECKED =
+      "Your name couldn't be checked just now. Please try again in a few minutes.";
   static final String LYRICS_REFUSED =
       "The lyrics that came out can't be sung here. Please change your answers and try again.";
   static final String LYRICS_UNCHECKED =
@@ -168,12 +172,29 @@ public class Safety {
    * @return a sentence for the visitor when they can't be used, else {@code null}
    */
   public @Nullable String words(final String... words) {
+    return read("words", WORDS_REFUSED, WORDS_UNCHECKED, words);
+  }
+
+  /**
+   * Checks the name the current visitor makes things under, if they ask from outside: it is shown
+   * beside what they make ("by Ann"), so it is read before anything is made under it.
+   *
+   * @return a sentence for the visitor when it can't be used, else {@code null}
+   */
+  public @Nullable String makerName() {
+    final String name = Makers.Visitor.current().name();
+    // A maker who gave no name has none to read.
+    return name.isEmpty() ? null : read("name", NAME_REFUSED, NAME_UNCHECKED, name);
+  }
+
+  private @Nullable String read(
+      final String what, final String refused, final String unchecked, final String... words) {
     if (wordsCheck == null || !makers.visiting()) return null;
     try {
-      return say(wordsCheck.words(words), "words", WORDS_REFUSED, WORDS_UNCHECKED);
+      return say(wordsCheck.words(words), what, refused, unchecked);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      return WORDS_UNCHECKED;
+      return unchecked;
     }
   }
 

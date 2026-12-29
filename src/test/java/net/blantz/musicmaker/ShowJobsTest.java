@@ -18,6 +18,7 @@ package net.blantz.musicmaker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -93,7 +94,7 @@ class ShowJobsTest {
     // The fake ffmpeg writes what it is asked to write, and each step sees the job as it stands.
     doAnswer(call -> Files.write(call.<Path>getArgument(1), new byte[] {3}))
         .when(media)
-        .writeMp3(any(), any());
+        .writeMp3(any(), any(), anyLong());
     doAnswer(
             call -> {
               final Path out = call.getArgument(1);
@@ -133,7 +134,7 @@ class ShowJobsTest {
     final String id = jobs.submit(new ShowJobs.Request("Road trip", "", audio, "", photos));
 
     final Path folder = dir.resolve("shows").resolve(id);
-    verify(media).writeMp3(audio, folder.resolve("audio.mp3"));
+    verify(media).writeMp3(audio, folder.resolve("audio.mp3"), 601);
     verify(media).seconds(folder.resolve("audio.mp3"));
     verify(media).writeJpeg(photos.get(0), folder.resolve("slide-0.jpg"), 1920);
     verify(media).writeJpeg(photos.get(1), folder.resolve("slide-1.jpg"), 1920);
@@ -182,7 +183,7 @@ class ShowJobsTest {
             new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Dana's Day", 1, 3, null, null),
             new ShowJobs.Job(id, ShowJobs.Stage.PICTURES, "Dana's Day", 2, 3, null, null));
     assertThat(store.find(id)).contains(new Show(id, "Dana's Day", SONG, 100.0, 3, true, NOW));
-    verify(media, never()).writeMp3(any(), any());
+    verify(media, never()).writeMp3(any(), any(), anyLong());
   }
 
   @Test
@@ -316,8 +317,45 @@ class ShowJobsTest {
   }
 
   @Test
+  void aRecordingLongerThanASlideshowIsMadeForIsRefusedWithASentence() throws Exception {
+    // Ten minutes at most here; exactly that is fine.
+    when(media.seconds(any())).thenReturn(600.5);
+    final Path audio = upload("lecture.mp3", 1);
+    final Path photo = upload("a.jpg", 2);
+    final String id = jobs.submit(new ShowJobs.Request("T", "", audio, "", List.of(photo)));
+    assertThat(jobs.get(id))
+        .contains(
+            new ShowJobs.Job(
+                id,
+                ShowJobs.Stage.ERROR,
+                "T",
+                0,
+                0,
+                "That recording is longer than 10 minutes. Please use a shorter one.",
+                NOW));
+    assertThat(dir.resolve("shows").resolve(id)).doesNotExist();
+    assertThat(audio).doesNotExist();
+    assertThat(store.list()).isEmpty();
+
+    when(media.seconds(any())).thenReturn(600.0);
+    final String fits =
+        jobs.submit(
+            new ShowJobs.Request("T", "", upload("b.mp3", 1), "", List.of(upload("b.jpg", 2))));
+    assertThat(jobs.get(fits).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+  }
+
+  @Test
+  void aKeptSongIsNeverTooLong() throws Exception {
+    song();
+    when(media.seconds(any())).thenReturn(9999.0);
+    final String id =
+        jobs.submit(new ShowJobs.Request("", SONG, null, "", List.of(upload("a.jpg", 2))));
+    assertThat(jobs.get(id).orElseThrow().stage()).isEqualTo(ShowJobs.Stage.DONE);
+  }
+
+  @Test
   void audioThatCantBeReadOrIsMissingIsAnError() throws Exception {
-    doThrow(new IOException("ffmpeg failed")).when(media).writeMp3(any(), any());
+    doThrow(new IOException("ffmpeg failed")).when(media).writeMp3(any(), any(), anyLong());
     final Path audio = upload("notes.txt", 1);
     final Path photo = upload("a.jpg", 2);
     final String id = jobs.submit(new ShowJobs.Request("T", "", audio, "", List.of(photo)));
@@ -338,7 +376,7 @@ class ShowJobsTest {
     final String id = jobs.submit(new ShowJobs.Request("T", "", null, "x", List.of()));
     assertThat(jobs.get(id))
         .contains(new ShowJobs.Job(id, ShowJobs.Stage.ERROR, "T", 0, 0, ShowJobs.NO_AUDIO, NOW));
-    verify(media, never()).writeMp3(any(), any());
+    verify(media, never()).writeMp3(any(), any(), anyLong());
   }
 
   @Test
@@ -520,7 +558,7 @@ class ShowJobsTest {
         .contains(new ShowJobs.Job(id, ShowJobs.Stage.AUDIO, "T", 0, 0, null, null));
     assertThat(slow.get("nope")).isEmpty();
     queued.get(0).run();
-    doThrow(new IOException("x")).when(media).writeMp3(any(), any());
+    doThrow(new IOException("x")).when(media).writeMp3(any(), any(), anyLong());
     final String failed =
         slow.submit(new ShowJobs.Request("F", "", upload("b.mp3", 1), "x", List.of()));
     queued.get(1).run();

@@ -135,6 +135,47 @@ class SafetyTest {
     return counter == null ? 0 : counter.count();
   }
 
+  /** Makes the request being answered one from a browser whose maker goes by {@code name}. */
+  private static void named(final String name) {
+    final org.springframework.mock.web.MockHttpServletRequest request =
+        new org.springframework.mock.web.MockHttpServletRequest();
+    request.addHeader(
+        net.blantz.appcommons.Makers.NAME_HEADER,
+        java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8));
+    org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+        new org.springframework.web.context.request.ServletRequestAttributes(request));
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void noRequest() {
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
+  @Test
+  void theNameAVisitorMakesThingsUnderIsReadLikeTheirWords() throws Exception {
+    named("Ann of Ohio");
+    when(reader.words("Ann of Ohio")).thenReturn(verdict(State.OK));
+    assertThat(safety.makerName()).isNull();
+    when(reader.words("Ann of Ohio")).thenReturn(verdict(State.REFUSED, "hate"));
+    assertThat(safety.makerName()).isEqualTo(Safety.NAME_REFUSED);
+    assertThat(refused("name", "refused")).isEqualTo(1.0);
+    when(reader.words("Ann of Ohio")).thenReturn(verdict(State.UNKNOWN));
+    assertThat(safety.makerName()).isEqualTo(Safety.NAME_UNCHECKED);
+    when(reader.words("Ann of Ohio")).thenThrow(new InterruptedException("stopped"));
+    assertThat(safety.makerName()).isEqualTo(Safety.NAME_UNCHECKED);
+    assertThat(Thread.interrupted()).isTrue();
+    // No name, nothing to read.
+    noRequest();
+    assertThat(safety.makerName()).isNull();
+    verify(reader, org.mockito.Mockito.never()).words("");
+    named("Ann of Ohio");
+    // The home network's names are not read, and neither is any with the checks off.
+    when(makers.visiting()).thenReturn(false);
+    assertThat(safety.makerName()).isNull();
+    when(makers.visiting()).thenReturn(true);
+    assertThat(safety(pictures, null).makerName()).isNull();
+  }
+
   @Test
   void wordsThatAreFineSayNothing() throws Exception {
     when(reader.words("a", "b")).thenReturn(verdict(State.OK));

@@ -61,6 +61,61 @@ class MusicMakerApplicationTest {
     assertThat(get("/actuator/health")).contains("UP");
   }
 
+  @org.springframework.boot.test.web.server.LocalServerPort private int port;
+
+  private java.net.http.HttpResponse<String> post(
+      final String path, final String type, final String body) throws Exception {
+    return java.net.http.HttpClient.newHttpClient()
+        .send(
+            java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", type)
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body))
+                .build(),
+            java.net.http.HttpResponse.BodyHandlers.ofString());
+  }
+
+  private static String part(final String name, final String value) {
+    return "--b\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
+  }
+
+  @Test
+  void whatIsNotAnUploadIsSmallOrRefusedAndEveryAnswerKeepsItsType() throws Exception {
+    // Answers of 70 KB: refused before they are read.
+    final java.net.http.HttpResponse<String> answers =
+        post("/api/songs", "application/json", "{\"to\":\"" + "a".repeat(70_000) + "\"}");
+    assertThat(answers.statusCode()).isEqualTo(413);
+    assertThat(answers.body()).isEqualTo("{\"error\":\"" + WriteGuard.TOO_LARGE + "\"}");
+    assertThat(answers.headers().firstValue("X-Content-Type-Options")).contains("nosniff");
+    // A slideshow's text fields, 70 KB of them beside nothing else: Tomcat's form limit.
+    final java.net.http.HttpResponse<String> fields =
+        post(
+            "/api/shows",
+            "multipart/form-data; boundary=b",
+            part("title", "T") + part("about", "a".repeat(70_000)) + "--b--\r\n");
+    assertThat(fields.statusCode()).isEqualTo(413);
+    // Fields of an ordinary size are read: this one is refused only for having no recording.
+    final java.net.http.HttpResponse<String> small =
+        post(
+            "/api/shows",
+            "multipart/form-data; boundary=b",
+            part("title", "T") + part("about", "a".repeat(900)) + "--b--\r\n");
+    assertThat(small.statusCode()).isEqualTo(400);
+    assertThat(small.body()).contains("Please choose a song or an audio file.");
+    // A file is not a text field: a photo of 200 KB is taken, however small the form limit.
+    final java.net.http.HttpResponse<String> photo =
+        post(
+            "/api/shows",
+            "multipart/form-data; boundary=b",
+            part("title", "T")
+                + "--b\r\nContent-Disposition: form-data; name=\"photos\"; filename=\"a.jpg\"\r\n"
+                + "Content-Type: image/jpeg\r\n\r\n"
+                + "p".repeat(200_000)
+                + "\r\n--b--\r\n");
+    assertThat(photo.statusCode()).isEqualTo(400);
+    assertThat(photo.body()).contains("Please choose a song or an audio file.");
+  }
+
   private String get(final String uri) {
     return http.get().uri(uri).exchange().expectBody(String.class).returnResult().getResponseBody();
   }

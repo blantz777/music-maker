@@ -171,6 +171,9 @@ public class ShowController {
             described,
             upload ? named(java.util.Objects.requireNonNull(audio)) : link);
     if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
+    // The name its maker goes by is shown beside the slideshow, so it is read too.
+    final String unnamed = safety.makerName();
+    if (unnamed != null) return ResponseEntity.badRequest().body(Map.of("error", unnamed));
     // Asked before a link is fetched or an upload kept, so that a refusal costs nothing.
     final List<String> all = store.list().stream().map(Show::id).toList();
     final List<String> unfinished = jobs.unfinished();
@@ -225,6 +228,14 @@ public class ShowController {
           java.nio.file.StandardCopyOption.REPLACE_EXISTING);
       if (called.isEmpty()) called = first.get().title();
       source = store.answers(again).map(ShowAnswers::source).orElse("");
+    }
+    // A title that was not typed (a file's name, where a link ended up after its redirects, a
+    // song's name at Apple Music, the first slideshow's) is read as it will be shown.
+    final String untitled = called.equals(clean(title, TITLE_MAX)) ? null : safety.words(called);
+    if (untitled != null) {
+      if (recording != null) Files.deleteIfExists(recording);
+      for (final Path photo : kept) Files.deleteIfExists(photo);
+      return ResponseEntity.badRequest().body(Map.of("error", untitled));
     }
     final ShowJobs.Request request =
         new ShowJobs.Request(called, song, recording, described, kept, source);

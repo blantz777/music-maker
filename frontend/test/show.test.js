@@ -836,8 +836,8 @@ describe('sharing a slideshow', () => {
   })
 
   it('opens straight on the slideshow from its link', async () => {
-    window.history.pushState({}, '', '/?show=show-1')
-    await boot({ 'GET /api/shows': reply(KEPT), 'GET /api/shows/show-1': reply(SHOW) })
+    window.history.pushState({}, '', '/?show=22222222-3333-4444-5555-666666666666')
+    await boot({ 'GET /api/shows': reply(KEPT), 'GET /api/shows/22222222-3333-4444-5555-666666666666': reply(SHOW) })
     await flush()
     expect(visible('panel-show')).toBe(true)
     expect(text('show-title-text')).toBe(SHOW.title)
@@ -845,15 +845,25 @@ describe('sharing a slideshow', () => {
   })
 
   it('says so when the linked slideshow is gone or not finished', async () => {
-    window.history.pushState({}, '', '/?show=show-9')
-    await boot({ 'GET /api/shows/show-9': reply(null, { status: 404 }) })
+    window.history.pushState({}, '', '/?show=22222222-3333-4444-5555-666666666666')
+    await boot({ 'GET /api/shows/22222222-3333-4444-5555-666666666666': reply(null, { status: 404 }) })
     await flush()
     expect(visible('panel-home')).toBe(true)
     expect(text('error-box')).toContain('That slideshow isn’t here any more')
-    window.history.pushState({}, '', '/?show=show-1')
-    await boot({ 'GET /api/shows/show-1': reply({ id: 'show-1', stage: 'PICTURES' }) })
+    window.history.pushState({}, '', '/?show=22222222-3333-4444-5555-666666666666')
+    await boot({ 'GET /api/shows/22222222-3333-4444-5555-666666666666': reply({ id: 'show-1', stage: 'PICTURES' }) })
     await flush()
     expect(text('error-box')).toContain('That slideshow isn’t here any more')
+  })
+
+  it('asks for nothing when the link’s id is not one the server makes', async () => {
+    // A link is its sender’s word: "../songs/x" would have the page ask for another address.
+    window.history.pushState({}, '', '/?show=..%2Fsongs%2Fx')
+    const { fetchMock } = await boot({})
+    await flush()
+    expect(visible('panel-home')).toBe(true)
+    expect(text('error-box')).toContain('That slideshow isn’t here any more')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('songs/x'))).toBe(false)
   })
 })
 
