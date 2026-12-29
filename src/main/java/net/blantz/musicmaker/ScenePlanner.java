@@ -37,7 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * Decides what a slideshow's painted pictures show: the lyrics model (the router's {@code brainiac}
+ * Decides what a slideshow's painted pictures show: the strong model (the router's {@code brainiac}
  * route) reads what the audio is about and describes one scene per picture, in one art style so the
  * pictures belong together.
  */
@@ -247,9 +247,9 @@ public class ScenePlanner {
         props,
         new AnthropicMessagesChatProvider(
             "Scenes API",
-            props.lyricsUrl(),
-            props.lyricsApiKey(),
-            Duration.ofSeconds(props.lyricsTimeoutSeconds()),
+            props.scenesUrl(),
+            props.scenesApiKey(),
+            Duration.ofSeconds(props.scenesTimeoutSeconds()),
             Map.of(),
             new CloudHttp(mapper)));
   }
@@ -306,10 +306,10 @@ public class ScenePlanner {
         scenes(
             provider.answer(
                 Question.shaped(
-                    props.lyricsModel(),
+                    props.scenesModel(),
                     SYSTEM,
                     prompt.toString(),
-                    props.lyricsMaxTokens(),
+                    props.scenesMaxTokens(),
                     PLAN_SCHEMA)),
             count,
             times,
@@ -342,13 +342,13 @@ public class ScenePlanner {
     final String answer =
         provider.answer(
             Question.shaped(
-                props.lyricsModel(),
+                props.scenesModel(),
                 CAST_SYSTEM,
                 "The description:\n"
                     + spelled(wishes)
                     + WORDS
                     + words.substring(0, Math.min(words.length(), CAST_WORDS_MAX)),
-                props.lyricsMaxTokens(),
+                props.scenesMaxTokens(),
                 CAST_SCHEMA));
     LOG.info("cast for \"{}\": {}", wishes, answer);
     final List<Time> times = new ArrayList<>();

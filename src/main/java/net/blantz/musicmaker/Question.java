@@ -17,47 +17,15 @@ package net.blantz.musicmaker;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import net.blantz.cloudchat.CloudChatRequest;
 
 /**
- * One question to the lyrics model, asked through the router's chat route. That route is built for
- * conversations: it leaves out a client's system message, and it keeps every request without a
- * session id from one caller in a single conversation for the hour, so an earlier song's lyrics or
- * slideshow plan would shape the next answer. So the rules are sent at the top of the question
- * itself (and as the system message, for an endpoint that does read it), and every question says it
- * is a conversation of its own.
+ * One question to the scenes model, asked through the router's Anthropic Messages route with the
+ * answer's shape given. (Lyrics are not asked this way: {@link OllamaChat}.)
  */
 final class Question {
 
   private Question() {}
-
-  /**
-   * A question in a conversation of its own.
-   *
-   * @param model the model or router route
-   * @param rules what the model is told about the job
-   * @param question this question
-   * @param maxTokens the longest answer
-   * @return the request
-   */
-  static CloudChatRequest of(
-      final String model, final String rules, final String question, final int maxTokens) {
-    return of(model, rules, question, maxTokens, UUID.randomUUID().toString());
-  }
-
-  /** As {@link #of(String, String, String, int)}, in the conversation with this id. */
-  static CloudChatRequest of(
-      final String model,
-      final String rules,
-      final String question,
-      final int maxTokens,
-      final String conversation) {
-    return CloudChatRequest.of(model, rules, List.of(), rules + "\n" + question)
-        .withMaxTokens(maxTokens)
-        // The router reads an Anthropic request's session from metadata.user_id.
-        .withExtra("metadata", Map.of("user_id", "music-maker-" + conversation));
-  }
 
   /**
    * A question whose answer is JSON of a given shape. The router answers these on its

@@ -15,7 +15,8 @@ is under "Under a path of another site" and "Open for demonstrations").
 
 ```
 browser ── POST /api/songs {answers} ──► music-maker :8085
-   1. lyrics: router /v1/messages, model "brainiac" (stays on the LAN)   ~20 s
+   1. lyrics: the brainiac model through the router's Ollama gateway     ~20 s
+              (/ollama/ultra128/api/chat; stays on the LAN)
    2. music:  router /v1/audio/music (ACE-Step 1.5 on the 64 GB Studio)  ~1 min for a short song
    3. kept:   ~/ai-env/music-maker/songs/<id>.mp3 + <id>.json
 browser ── GET /api/songs/<id> every 3 s ──► stage LYRICS → MUSIC → DONE (or ERROR)
@@ -287,7 +288,8 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 | `Transcriber` | The Whisper server's `POST /asr`: the words heard in a recording, for a painted slideshow of an uploaded recording. |
 | `CoverJobs` | Paints a song's cover in the background once the song is kept, and sets it into the MP3. A failure leaves the song as it was. |
 | `ScenePlanner` | Asks `brainiac` what each painted slide shows: one art style for all, one scene per picture, and first who the people are and how they look at each time shown. Both answers are JSON of a set shape (`output_config.format`), which the router answers on its structured-output path: the system message is used, and the chat route's memory, knowledge base and web tools are not. A numbered list is still read if JSON doesn't come. |
-| `Question` | One question to `brainiac`: the router's chat route leaves out a client's system message and shares one conversation per caller per hour, so the rules go at the top of the question and each question is a conversation of its own (`metadata.user_id`). Used for lyrics, scene plans and the cast list. |
+| `OllamaChat` | Asks the lyrics model directly, through the router's gateway to its Ollama node (`/ollama/ultra128/api/chat`): the rules as the system message, the song's answers as the question, the model's real name with the router's `num_ctx` and thinking level for it. Lyrics are not asked on the router's chat routes: those run a keyword step before any model, and answers such as "make her laugh, she loves that picture of us" read like a request to paint, so the reply was a picture's address in place of lyrics. |
+| `Question` | One question whose answer is JSON of a set shape, to the router's `/v1/messages`. Used for scene plans and the cast list. |
 | `WaitingLine` | The line painted slideshows wait in: whose turn it is, and how many slideshows and pictures are ahead of each. In memory only: a restart empties it, as it ends the jobs. |
 | `ShowJobs`, `ShowStore`, `ShowController` | Slideshows: `/api/shows` (multipart `POST` with `audio`, `audioUrl` or `songId`; list with `by` and `mine`; state with the timeline; rename, delete; audio, slides, video). |
 | `Shared` | Makes Music Maker's beans from the shared library (`net.blantz:app-commons`): `Makers`, and the `GuardedFetcher` that downloads a slideshow's recording from a link: public `http(s)` addresses only, every redirect checked, at most 100 MB. |
@@ -299,7 +301,8 @@ made there (and everything made before 2026-12-16) is kept until someone deletes
 ## Tuning how good the songs are
 
 - **Lyrics**: `LyricsWriter.SYSTEM` (the rules) `Catalog.TONES` (what each tone asks for) and `Catalog.TEASINGS` (how far the teasing goes).
-  The lyric model is `music-maker.lyrics-model` (`brainiac`).
+  The lyric model is `music-maker.lyrics-model` (`cluster.model.brainiac`, by its Ollama name);
+  `music-maker.lyrics-max-tokens` also covers the model's thinking.
 - **Sound**: each style's `tags` in `Catalog.STYLES`; `SongSound.style` adds voice, tone and tempo.
 - **Model**: which ACE-Step models the server loads is `cluster-build/ops/music/install.sh`
   (the 2B sft model, rendered in 50 steps, and the 1.7B planner; the XL model and 4B planner were tried on the Studio on
@@ -320,7 +323,9 @@ cd frontend && npm run dev       # the page with hot reload on :5175, API proxie
 ```
 
 Settings are `music-maker.*` in `application.properties`; hosts come from
-`~/ai-env/cluster/cluster.properties` (`cluster.router.url`, `cluster.music.url`).
+`~/ai-env/cluster/cluster.properties` (`cluster.router.url`, `cluster.music.url`, and for the
+lyrics `cluster.ollama.ultra128.gateway-url`, `cluster.model.brainiac`, `cluster.num-ctx.brainiac`,
+`cluster.effort.brainiac`).
 
 ## Licence
 

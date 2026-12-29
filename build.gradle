@@ -30,7 +30,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-jackson2'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'io.micrometer:micrometer-core'    // Safety's counters
-    implementation 'net.blantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics: the router's Anthropic Messages API
+    implementation 'net.blantz:cloud-chat:1.0.1-SNAPSHOT'    // lyrics (Ollama gateway) and scene plans (the router's Anthropic Messages API)
     // What the small apps share: Makers, GuardedFetcher, ArtPainter (and test helpers).
     implementation 'net.blantz:app-commons:1.0.0-SNAPSHOT'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

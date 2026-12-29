@@ -20,10 +20,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.blantz.cloudchat.AnthropicMessagesChatProvider;
 import net.blantz.cloudchat.CloudChatProvider;
 import net.blantz.cloudchat.CloudChatRequest;
 import net.blantz.cloudchat.CloudHttp;
@@ -33,8 +31,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * Writes a song's lyrics from the wizard's answers, with the router's {@code brainiac} route (an
- * Anthropic Messages call). The prompt asks for singable lines built from the given facts only.
+ * Writes a song's lyrics from the wizard's answers, with the cluster's strong model, asked directly
+ * through the router's Ollama gateway ({@link OllamaChat} says why not through the router's chat
+ * routes). The prompt asks for singable lines built from the given facts only.
  */
 @Service
 public class LyricsWriter {
@@ -100,12 +99,11 @@ public class LyricsWriter {
   public LyricsWriter(final MusicMakerProperties props, final ObjectMapper mapper) {
     this(
         props,
-        new AnthropicMessagesChatProvider(
-            "Lyrics API",
-            props.lyricsUrl(),
-            props.lyricsApiKey(),
+        new OllamaChat(
+            props.lyricsGatewayUrl(),
+            props.lyricsNumCtx(),
+            props.lyricsThink(),
             Duration.ofSeconds(props.lyricsTimeoutSeconds()),
-            Map.of(),
             new CloudHttp(mapper)));
   }
 
@@ -124,7 +122,8 @@ public class LyricsWriter {
   public Lyrics write(final SongRequest song) {
     for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
       final CloudChatRequest request =
-          Question.of(props.lyricsModel(), SYSTEM, prompt(song), props.lyricsMaxTokens());
+          CloudChatRequest.of(props.lyricsModel(), SYSTEM, List.of(), prompt(song))
+              .withMaxTokens(props.lyricsMaxTokens());
       final Lyrics lyrics = parse(provider.answer(request), song);
       if (!lyrics.text().isEmpty()) return lyrics;
       log.warn("LyricsWriter: attempt {} had no sections", attempt);

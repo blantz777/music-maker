@@ -108,8 +108,9 @@ class LyricsWriterTest {
     assertThat(sent.model()).isEqualTo("brainiac");
     assertThat(sent.system()).isEqualTo(LyricsWriter.SYSTEM);
     assertThat(sent.maxTokens()).isEqualTo(100);
-    assertThat(sent.userPrompt()).startsWith(LyricsWriter.SYSTEM + "\nSong for: Dana");
-    assertThat(sent.extraFields().get("metadata").toString()).startsWith("{user_id=music-maker-");
+    // The rules are the system message alone; the question is the song's answers.
+    assertThat(sent.userPrompt()).isEqualTo(LyricsWriter.prompt(Songs.dana()));
+    assertThat(sent.extraFields()).isEmpty();
   }
 
   @Test
@@ -154,24 +155,52 @@ class LyricsWriterTest {
   }
 
   @Test
-  void theRealProviderCallsTheLyricsUrl() {
+  void theRealProviderAsksTheModelThroughTheGatewayNotAChatRoute() {
     final WireMockServer wireMock =
         new WireMockServer(WireMockConfiguration.options().dynamicPort().bindAddress(LOOPBACK));
     wireMock.start();
     try {
       wireMock.stubFor(
-          post("/v1/messages")
-              .willReturn(
-                  okJson(
-                      "{\"content\":[{\"type\":\"text\",\"text\":\"Title: T\\n\\n[Verse 1]\\nHi\"}]}")));
+          post("/ollama/n/api/chat")
+              .willReturn(okJson("{\"message\":{\"content\":\"Title: T\\n\\n[Verse 1]\\nHi\"}}")));
       final MusicMakerProperties props =
           Songs.props(
-              "http://" + LOOPBACK + ":" + wireMock.port() + "/v1/messages", "http://unused", "x");
-      assertThat(new LyricsWriter(props, new ObjectMapper()).write(Songs.dana()))
+              "http://" + LOOPBACK + ":" + wireMock.port() + "/ollama/n", "http://unused", "x");
+      // Answers that read like a request to paint: on a chat route the router would paint.
+      final SongRequest song =
+          new SongRequest(
+              "Dana",
+              "Brian",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "make her laugh, draw a picture of the lake",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "");
+      assertThat(new LyricsWriter(props, new ObjectMapper()).write(song))
           .isEqualTo(new Lyrics("T", "[Verse 1]\nHi"));
       wireMock.verify(
-          postRequestedFor(urlEqualTo("/v1/messages"))
-              .withRequestBody(matchingJsonPath("$.model", equalTo("brainiac"))));
+          postRequestedFor(urlEqualTo("/ollama/n/api/chat"))
+              .withRequestBody(matchingJsonPath("$.model", equalTo("brainiac")))
+              .withRequestBody(matchingJsonPath("$.stream", equalTo("false")))
+              .withRequestBody(matchingJsonPath("$.think", equalTo("low")))
+              .withRequestBody(matchingJsonPath("$.options.num_ctx", equalTo("8192")))
+              .withRequestBody(matchingJsonPath("$.options.num_predict", equalTo("100")))
+              .withRequestBody(matchingJsonPath("$.messages[0].role", equalTo("system")))
+              .withRequestBody(
+                  matchingJsonPath("$.messages[0].content", equalTo(LyricsWriter.SYSTEM)))
+              .withRequestBody(matchingJsonPath("$.messages[1].role", equalTo("user")))
+              .withRequestBody(
+                  matchingJsonPath("$.messages[1].content", equalTo(LyricsWriter.prompt(song)))));
     } finally {
       wireMock.stop();
     }

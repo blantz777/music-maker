@@ -176,7 +176,14 @@ final class Songs {
       final String artUrl,
       final String dir,
       final String whisperUrl) {
+    // The one address is the lyrics gateway's and the scene planner's: a test asks one of them.
     return new MusicMakerProperties(
+        lyricsUrl,
+        "brainiac",
+        8192,
+        "low",
+        100,
+        5,
         lyricsUrl,
         "key",
         "brainiac",

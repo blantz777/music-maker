@@ -67,8 +67,15 @@ class MusicMakerApplicationTest {
 
   @Test
   void theLyricsAndMusicUrlsComeFromTheClusterKeys() {
-    assertThat(props.lyricsUrl()).isEqualTo("http://defiant.blantz.net:8080/v1/messages");
-    assertThat(props.lyricsModel()).isEqualTo("brainiac");
+    // The lyrics model is asked by its own name through the gateway, with the router's settings.
+    assertThat(props.lyricsGatewayUrl())
+        .isEqualTo("http://defiant.blantz.net:8080/ollama/ultra128");
+    assertThat(props.lyricsModel()).isEqualTo("gpt-oss:120b");
+    assertThat(props.lyricsNumCtx()).isEqualTo(32768);
+    assertThat(props.lyricsThink()).isEqualTo("medium");
+    assertThat(props.lyricsMaxTokens()).isEqualTo(8192);
+    assertThat(props.scenesUrl()).isEqualTo("http://defiant.blantz.net:8080/v1/messages");
+    assertThat(props.scenesModel()).isEqualTo("brainiac");
     assertThat(props.musicUrl()).isEqualTo("http://defiant.blantz.net:8080/v1/audio/music");
   }
 }

@@ -51,6 +51,12 @@ class MusicClientTest {
     return new MusicClient(
         new MusicMakerProperties(
             "u",
+            "m",
+            1,
+            "",
+            1,
+            1,
+            "u",
             "k",
             "m",
             1,

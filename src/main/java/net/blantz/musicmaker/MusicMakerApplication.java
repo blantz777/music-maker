@@ -21,9 +21,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 
 /**
  * Music Maker: a wizard page at {@code /} that asks who a song is for and what it should say, and
- * an API at {@code /api} that turns the answers into a song. The lyrics come from the router's
- * {@code brainiac} route and the music from its {@code /v1/audio/music} endpoint; finished songs
- * are kept on disk.
+ * an API at {@code /api} that turns the answers into a song. The lyrics come from the cluster's
+ * strong model, asked through the router's Ollama gateway, and the music from the router's {@code
+ * /v1/audio/music} endpoint; finished songs are kept on disk.
  */
 @SpringBootApplication
 @org.springframework.scheduling.annotation.EnableScheduling

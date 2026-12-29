@@ -21,11 +21,18 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * The {@code music-maker.*} settings.
  *
- * @param lyricsUrl the Anthropic Messages endpoint that writes the lyrics (the router's)
- * @param lyricsApiKey its API key (the router ignores it)
- * @param lyricsModel the model or router route that writes the lyrics
- * @param lyricsMaxTokens the longest lyrics answer
+ * @param lyricsGatewayUrl the router's gateway to the Ollama node whose model writes the lyrics
+ *     ({@code .../ollama/ultra128})
+ * @param lyricsModel the model that writes the lyrics, by its Ollama name (not a router route)
+ * @param lyricsNumCtx that model's context window, the same one the router sends for it
+ * @param lyricsThink how much the model thinks first: "true", "false", a level, or blank
+ * @param lyricsMaxTokens the longest lyrics answer, the model's thinking included
  * @param lyricsTimeoutSeconds how long the lyrics may take
+ * @param scenesUrl the Anthropic Messages endpoint that plans a slideshow's pictures (the router's)
+ * @param scenesApiKey its API key (the router ignores it)
+ * @param scenesModel the model or router route that plans the pictures
+ * @param scenesMaxTokens the longest plan
+ * @param scenesTimeoutSeconds how long a plan may take
  * @param musicUrl the endpoint that plays the song (the router's {@code /v1/audio/music})
  * @param musicTimeoutSeconds how long the song may take
  * @param songsDir where finished songs are kept
@@ -43,11 +50,17 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties(prefix = "music-maker")
 public record MusicMakerProperties(
-    @DefaultValue("http://localhost:8080/v1/messages") String lyricsUrl,
-    @DefaultValue("local") String lyricsApiKey,
-    @DefaultValue("brainiac") String lyricsModel,
-    @DefaultValue("1500") int lyricsMaxTokens,
+    @DefaultValue("http://localhost:8080/ollama/ultra128") String lyricsGatewayUrl,
+    @DefaultValue("gpt-oss:120b") String lyricsModel,
+    @DefaultValue("32768") int lyricsNumCtx,
+    @DefaultValue("") String lyricsThink,
+    @DefaultValue("8192") int lyricsMaxTokens,
     @DefaultValue("180") long lyricsTimeoutSeconds,
+    @DefaultValue("http://localhost:8080/v1/messages") String scenesUrl,
+    @DefaultValue("local") String scenesApiKey,
+    @DefaultValue("brainiac") String scenesModel,
+    @DefaultValue("1500") int scenesMaxTokens,
+    @DefaultValue("180") long scenesTimeoutSeconds,
     @DefaultValue("http://localhost:8080/v1/audio/music") String musicUrl,
     @DefaultValue("900") long musicTimeoutSeconds,
     @DefaultValue("songs") String songsDir,
