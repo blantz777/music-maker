@@ -40,7 +40,7 @@ public final class SongSound {
   /** Seconds of music before the first line, and again after the last so the song can end. */
   static final int LEAD_SECONDS = 8;
 
-  /** Seconds a sung line takes when the tempo is left to the music model. */
+  /** Seconds a sung line takes when the tempo is left to the music model, and at most. */
   static final int LINE_SECONDS = 5;
 
   /** Beats in a sung line (two bars of four), times 60: a line's seconds are this over the bpm. */
@@ -48,17 +48,18 @@ public final class SongSound {
 
   /**
    * How long the song should be for its lyrics to be sung unhurried and for the music to end after
-   * them. A line takes two bars at the tempo (about five seconds when the tempo is left to the
-   * model), or half a second a word when that is longer; each section has a few seconds of music
-   * around it; and there is an intro and an ending. Too short a figure makes the model stop on the
-   * last word.
+   * them. A line takes two bars at the tempo and never over five seconds (the model sings a slow
+   * song's lines about as fast as any other's, and given more time it sings the chorus again), or
+   * half a second a word when that is longer; each section has a few seconds of music around it;
+   * and there is an intro and an ending. Too short a figure makes the model stop on the last word.
    *
    * @param lyrics the lyrics, with section tags
    * @param bpm beats per minute, or 0 when the tempo is left to the model
    * @return the length in seconds
    */
   public static int seconds(final String lyrics, final int bpm) {
-    final int bars = bpm > 0 ? (LINE_BEAT_SECONDS + bpm / 2) / bpm : LINE_SECONDS;
+    final int bars =
+        bpm > 0 ? Math.min(LINE_SECONDS, (LINE_BEAT_SECONDS + bpm / 2) / bpm) : LINE_SECONDS;
     int sung = 0;
     int sections = 0;
     for (final String line : lyrics.lines().toList()) {

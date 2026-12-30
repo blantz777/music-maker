@@ -107,13 +107,13 @@ class SongSoundTest {
   }
 
   @Test
-  void aLineTakesTwoBarsAtTheTempo() {
+  void aLineTakesTwoBarsAtTheTempoAndNeverOverFiveSeconds() {
     final String verse = "[Verse 1]\n" + "la la la la la la la la\n".repeat(8);
     assertThat(SongSound.seconds(verse, 0)).isEqualTo(16 + 8 * 5 + 4);
-    assertThat(SongSound.seconds(verse, 72)).isEqualTo(16 + 8 * 7 + 4);
+    assertThat(SongSound.seconds(verse, 72)).isEqualTo(16 + 8 * 5 + 4);
     assertThat(SongSound.seconds(verse, 100)).isEqualTo(16 + 8 * 5 + 4);
     assertThat(SongSound.seconds(verse, 126)).isEqualTo(16 + 8 * 4 + 4);
-    assertThat(SongSound.seconds(verse, 64)).isEqualTo(16 + 8 * 8 + 4);
+    assertThat(SongSound.seconds(verse, 107)).isEqualTo(16 + 8 * 4 + 4);
   }
 
   @Test
