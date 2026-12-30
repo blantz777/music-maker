@@ -112,9 +112,9 @@ public class SongController {
    *
    * @param request the wizard's answers
    * @return 202 {@code {"id"}} to poll; 400 {@code {"error"}} when a name is missing (for an
-   *     instrumental, its title or feeling), or a visitor's answers can't be used; 429 {@code
-   *     {"error"}} when the visitor has had their share, too many songs are in the making, or as
-   *     many as are kept are kept
+   *     instrumental, its title or feeling; for a brought song, its title or lyrics), or a
+   *     visitor's answers can't be used; 429 {@code {"error"}} when the visitor has had their
+   *     share, too many songs are in the making, or as many as are kept are kept
    * @throws IOException if the maker's oldest song can't be dropped to make room
    */
   @PostMapping("/songs")
@@ -181,11 +181,13 @@ public class SongController {
     if (kept.isEmpty()) return ResponseEntity.notFound().build();
     if (!makers.may(id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
     final Song song = kept.get();
-    final SongRequest request = song.request().sounding(take.style(), take.voice(), take.tempo());
+    final SongRequest sounding = song.request().sounding(take.style(), take.voice(), take.tempo());
     final String title = ShowController.clean(or(take.title()), ShowController.TITLE_MAX);
     final String typed = LyricsWriter.typed(or(take.lyrics()));
     final Lyrics lyrics =
         new Lyrics(title.isEmpty() ? song.title() : title, typed.isEmpty() ? song.lyrics() : typed);
+    // A brought song's answers hold its lyrics: the take's go with the take.
+    final SongRequest request = sounding.worded(lyrics.title(), lyrics.text());
     final String custom = Catalog.style(request.style()).isPresent() ? "" : request.style();
     final String unfit = unfit(lyrics.title(), lyrics.text(), custom);
     if (unfit != null) return ResponseEntity.badRequest().body(Map.of("error", unfit));
@@ -251,7 +253,8 @@ public class SongController {
       r.cover(),
       r.avoid(),
       r.title(),
-      r.feeling()
+      r.feeling(),
+      r.words()
     };
   }
 
@@ -269,9 +272,10 @@ public class SongController {
   /**
    * The songs made so far.
    *
-   * @return id, title, who it is for (or {@code instrumental}), who made it, when, and whether the
-   *     visitor may rename or delete it ({@code mine}); newest first. A reported song is listed for
-   *     the owner alone, marked {@code reported}
+   * @return id, title, who it is for (or {@code instrumental}, or {@code own} for a song sung to
+   *     its maker's lyrics), who made it, when, and whether the visitor may rename or delete it
+   *     ({@code mine}); newest first. A reported song is listed for the owner alone, marked {@code
+   *     reported}
    */
   @GetMapping("/songs")
   public List<Map<String, Object>> songs() {
@@ -284,6 +288,7 @@ public class SongController {
     view.put("title", s.title());
     view.put("to", s.request().to());
     if (s.request().instrumental()) view.put("instrumental", true);
+    if (s.request().own()) view.put("own", true);
     view.put("by", makers.by(s.id()));
     view.put("mine", makers.may(s.id()));
     view.put("created", s.created().toString());

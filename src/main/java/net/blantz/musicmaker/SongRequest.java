@@ -38,9 +38,12 @@ import org.jspecify.annotations.Nullable;
  * @param cover what the song's cover should show; empty leaves it to Music Maker
  * @param teasing a {@link Catalog.Teasing} id: how much the song teases its recipient
  * @param avoid what the song must leave out
- * @param kind {@link #INSTRUMENTAL} for music without words; anything else is a song that is sung
- * @param title an instrumental's title, which its maker gives it; a song's comes with its lyrics
- * @param feeling what an instrumental should convey, in the maker's words
+ * @param kind {@link #INSTRUMENTAL} for music without words, {@link #OWN} for a song whose lyrics
+ *     its maker brings; anything else is a song written from the answers
+ * @param title an instrumental's or a brought song's title, which its maker gives it; a written
+ *     song's comes with its lyrics
+ * @param feeling what an instrumental or a brought song should convey, in the maker's words
+ * @param words a brought song's lyrics, as {@link LyricsWriter#typed(String)} keeps them
  */
 public record SongRequest(
     String to,
@@ -62,10 +65,17 @@ public record SongRequest(
     String avoid,
     String kind,
     String title,
-    String feeling) {
+    String feeling,
+    String words) {
 
   /** The {@code kind} of music without words: no lyrics are written and nobody sings. */
   public static final String INSTRUMENTAL = "instrumental";
+
+  /** The {@code kind} of a song sung to its maker's own lyrics: nothing is written. */
+  public static final String OWN = "lyrics";
+
+  /** Longest lyrics a maker may bring; the music server takes no more than 6000 characters. */
+  static final int WORDS_MAX = 5000;
 
   /** Longest name kept. */
   static final int NAME_MAX = 40;
@@ -97,21 +107,25 @@ public record SongRequest(
     cover = clean(cover, LONG_MAX);
     teasing = clean(teasing, NAME_MAX).toLowerCase(Locale.ROOT);
     avoid = clean(avoid, LONG_MAX);
-    kind = INSTRUMENTAL.equals(clean(kind, NAME_MAX).toLowerCase(Locale.ROOT)) ? INSTRUMENTAL : "";
+    kind = clean(kind, NAME_MAX).toLowerCase(Locale.ROOT);
+    if (!INSTRUMENTAL.equals(kind) && !OWN.equals(kind)) kind = "";
     title = clean(title, ShowController.TITLE_MAX);
     feeling = clean(feeling, SHORT_MAX);
-    // Each kind keeps only its own answers: the page sends whatever was typed on either path.
+    words = OWN.equals(kind) && words != null ? LyricsWriter.typed(words) : "";
+    // Each kind keeps only its own answers: the page sends whatever was typed on any path.
     if (kind.isEmpty()) {
       title = "";
       feeling = "";
     } else {
+      // A brought song is sung, so it keeps its singer; its length follows from its lyrics.
+      if (INSTRUMENTAL.equals(kind)) voice = "";
+      else length = "";
       to = "";
       from = "";
       toSoundsLike = "";
       fromSoundsLike = "";
       occasion = "";
       relationship = "";
-      voice = "";
       tone = "";
       howMet = "";
       thinkOf = "";
@@ -182,7 +196,33 @@ public record SongRequest(
         avoid,
         "",
         "",
+        "",
         "");
+  }
+
+  /**
+   * A brought song's answers: its maker's own lyrics, and how they should sound.
+   *
+   * @param title what the song is called
+   * @param words its lyrics, as typed or pasted
+   * @param feeling what it should convey
+   * @param cover what its cover should show; empty leaves it to Music Maker
+   * @param style a {@link Catalog.Style} id, or a style typed in
+   * @param voice a {@link Catalog.Voice} id
+   * @param tempo a {@link Catalog.Tempo} id
+   * @return the answers
+   */
+  public static SongRequest own(
+      final String title,
+      final String words,
+      final String feeling,
+      final String cover,
+      final String style,
+      final String voice,
+      final String tempo) {
+    return new SongRequest(
+        "", "", "", "", "", "", style, voice, "", tempo, "", "", "", "", cover, "", "", OWN, title,
+        feeling, words);
   }
 
   /**
@@ -223,7 +263,8 @@ public record SongRequest(
         "",
         INSTRUMENTAL,
         title,
-        feeling);
+        feeling,
+        "");
   }
 
   /**
@@ -236,6 +277,15 @@ public record SongRequest(
   }
 
   /**
+   * Whether this is a song sung to lyrics its maker brought.
+   *
+   * @return true for a brought song
+   */
+  public boolean own() {
+    return OWN.equals(kind);
+  }
+
+  /**
    * What is missing, if anything.
    *
    * @return a sentence for the page, or {@code null} when the song can be made
@@ -244,6 +294,13 @@ public record SongRequest(
     if (instrumental()) {
       if (title.isEmpty()) return "Please give the piece a title.";
       return feeling.isEmpty() ? "Please say what feeling the music should convey." : null;
+    }
+    if (own()) {
+      if (title.isEmpty()) return "Please give the song a title.";
+      if (words.isEmpty()) return "Please write or paste the lyrics.";
+      return words.length() > WORDS_MAX
+          ? "Those lyrics are too long for one song. Please shorten them."
+          : null;
     }
     if (to.isEmpty()) return "Please say who the song is for.";
     if (from.isEmpty()) return "Please say who the song is from.";
@@ -282,7 +339,42 @@ public record SongRequest(
         avoid,
         kind,
         title,
-        feeling);
+        feeling,
+        words);
+  }
+
+  /**
+   * A brought song's answers with the title and lyrics a take of it is sung with, so that its
+   * answers stay the ones it was made from. Any other kind's answers are returned as they are.
+   *
+   * @param newTitle the take's title
+   * @param newWords the take's lyrics
+   * @return the answers
+   */
+  public SongRequest worded(final String newTitle, final String newWords) {
+    if (!own()) return this;
+    return new SongRequest(
+        to,
+        from,
+        toSoundsLike,
+        fromSoundsLike,
+        occasion,
+        relationship,
+        style,
+        voice,
+        tone,
+        tempo,
+        length,
+        howMet,
+        thinkOf,
+        facts,
+        cover,
+        teasing,
+        avoid,
+        kind,
+        newTitle,
+        feeling,
+        newWords);
   }
 
   private static String or(final @Nullable String given, final String kept) {

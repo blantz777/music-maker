@@ -245,7 +245,7 @@ public class SongJobs {
         // Nothing is written or read: its title and feeling were read when they were typed.
         if (given != null) lyrics = new Lyrics(given.title(), "");
       } else {
-        final Lyrics written = given != null ? given : writer.write(request);
+        final Lyrics written = given != null ? given : words(request);
         // Refused lyrics are shown to nobody, their maker included.
         if (look != null) look.lyrics(written.title(), written.text());
         lyrics = written;
@@ -274,6 +274,11 @@ public class SongJobs {
     } catch (Exception e) {
       fail(id, stage, lyrics, e);
     }
+  }
+
+  /** A brought song's lyrics are its maker's own; any other song's are written from its answers. */
+  private Lyrics words(final SongRequest request) {
+    return request.own() ? new Lyrics(request.title(), request.words()) : writer.write(request);
   }
 
   private void fail(final String id, final Stage stage, final Lyrics lyrics, final Exception e) {

@@ -150,7 +150,8 @@ class SongRequestTest {
             "her ex",
             " Instrumental ",
             "  Morning   on the Lake ",
-            " Calm ");
+            " Calm ",
+            "");
     assertThat(tune)
         .isEqualTo(
             SongRequest.instrumental(
@@ -186,7 +187,7 @@ class SongRequestTest {
     final SongRequest sung =
         new SongRequest(
             "Dana", "Brian", "", "", "", "", "pop", "", "", "", "", "", "", "", "", "", "",
-            "ballad", "Morning", "Calm");
+            "ballad", "Morning", "Calm", "words");
     assertThat(sung.instrumental()).isFalse();
     assertThat(sung.kind()).isEmpty();
     assertThat(sung.title()).isEmpty();
@@ -220,5 +221,111 @@ class SongRequestTest {
     assertThat(tune.sounding("swing", "male", "upbeat"))
         .isEqualTo(
             SongRequest.instrumental("Morning", "Calm", "a lake", "swing", "upbeat", "full"));
+  }
+
+  @Test
+  void aBroughtSongKeepsItsLyricsAndHowItSoundsAndNoneAboutPeople() {
+    final SongRequest own =
+        new SongRequest(
+            "Dana",
+            "Brian",
+            "DAY-nuh",
+            "BRY-un",
+            "Birthday",
+            "sister",
+            "pop",
+            " Male ",
+            "funny",
+            "slow",
+            "full",
+            "in Ohio",
+            "her laugh",
+            "kayaking",
+            " a lake ",
+            "plenty",
+            "her ex",
+            " Lyrics ",
+            "  The Long   Way Home ",
+            " Wistful ",
+            "verse 1\nThe road is long\n\nchorus\nCarry me home");
+    final String words = "[Verse 1]\nThe road is long\n\n[Chorus]\nCarry me home";
+    assertThat(own)
+        .isEqualTo(
+            SongRequest.own(
+                "The Long Way Home", words, "Wistful", "a lake", "pop", "male", "slow"));
+    assertThat(own.own()).isTrue();
+    assertThat(own.instrumental()).isFalse();
+    assertThat(own.kind()).isEqualTo(SongRequest.OWN);
+    assertThat(own.words()).isEqualTo(words);
+    assertThat(own.voice()).isEqualTo("male");
+    assertThat(own.length()).isEmpty();
+    assertThat(own.to()).isEmpty();
+    assertThat(own.tone()).isEmpty();
+    // Another sound keeps the lyrics; a take's title and lyrics replace them.
+    assertThat(own.sounding("swing", "female", "upbeat"))
+        .isEqualTo(
+            SongRequest.own(
+                "The Long Way Home", words, "Wistful", "a lake", "swing", "female", "upbeat"));
+    assertThat(own.worded("Home", "[Verse 1]\nNew words"))
+        .isEqualTo(
+            SongRequest.own(
+                "Home", "[Verse 1]\nNew words", "Wistful", "a lake", "pop", "male", "slow"));
+  }
+
+  @Test
+  void onlyABroughtSongKeepsWordsAndOnlyItsTakeChangesThem() {
+    final SongRequest tune =
+        new SongRequest(
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "pop",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "instrumental",
+            "Morning",
+            "Calm",
+            "words nobody sings");
+    assertThat(tune.words()).isEmpty();
+    assertThat(tune.own()).isFalse();
+    assertThat(tune.worded("Evening", "la")).isSameAs(tune);
+    assertThat(Songs.dana().words()).isEmpty();
+    assertThat(Songs.dana().worded("T", "la")).isEqualTo(Songs.dana());
+    // Answers kept before the question existed have no words at all.
+    assertThat(
+            new SongRequest(
+                    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "lyrics",
+                    "T", "", null)
+                .words())
+        .isEmpty();
+  }
+
+  @Test
+  void aBroughtSongNeedsATitleAndLyricsThatFitOneSong() {
+    assertThat(SongRequest.own(" ", "la la", "", "", "", "", "").problem())
+        .isEqualTo("Please give the song a title.");
+    assertThat(SongRequest.own("Home", " \n ", "", "", "", "", "").problem())
+        .isEqualTo("Please write or paste the lyrics.");
+    assertThat(SongRequest.own("Home", "la la", "", "", "", "", "").problem()).isNull();
+    // 50 lines of 100 letters are just short enough with their heading; one more line is too many.
+    final String line = "a".repeat(99) + "\n";
+    final SongRequest longest =
+        SongRequest.own("Home", line.repeat(49) + "a".repeat(90), "", "", "", "", "");
+    assertThat(longest.words()).hasSize(SongRequest.WORDS_MAX);
+    assertThat(longest.problem()).isNull();
+    assertThat(
+            SongRequest.own("Home", line.repeat(49) + "a".repeat(91), "", "", "", "", "").problem())
+        .isEqualTo("Those lyrics are too long for one song. Please shorten them.");
   }
 }

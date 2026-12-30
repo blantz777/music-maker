@@ -169,6 +169,9 @@ audio { width: 100%; }
 .make:hover .make-art svg { transform: rotate(-6deg) scale(1.05); }
 .make-song .make-art { background: linear-gradient(135deg, #f6dcc3, #eeb99a); }
 .make-show .make-art { background: linear-gradient(135deg, #e3e6cf, #c9d6b8); }
+.make-own .make-art { background: linear-gradient(135deg, #e6ecd9, #c3d3ab); }
+.make-own .sheet { fill: #fffdf8; stroke: #3a332b; stroke-width: 2.5; }
+.make-own .sheet-lines { stroke: #8a8073; stroke-width: 2.5; stroke-linecap: round; fill: none; }
 .make-tune .make-art { background: linear-gradient(135deg, #dfe3ea, #b9c6d8); }
 .make-tune .keys { fill: #fffdf8; stroke: #3a332b; stroke-width: 2.5; }
 .make-tune .key-lines { stroke: #3a332b; stroke-width: 1.5; fill: none; }

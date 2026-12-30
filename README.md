@@ -6,8 +6,8 @@ A page that asks a few questions about someone (who the song is for and from, th
 you met, what you think of when you think of them, a music style) and makes them a song. One
 question per page, then one press: the lyrics are written, the song is sung, and the page plays it.
 
-The page opens on a landing page: "Create a song" starts the questions, "Create an instrumental"
-a shorter set, "Create a slideshow" starts the slideshow's, and below them everyone's songs and
+The page opens on a landing page: "Create a song" starts the questions, "Sing my own lyrics"
+and "Create an instrumental" each a shorter set, "Create a slideshow" starts the slideshow's, and below them everyone's songs and
 slideshows are listed, with who made each.
 
 **Try it: [www.blantz.net/demo/music](https://www.blantz.net/demo/music/)** (how it is served there
@@ -25,6 +25,25 @@ browser ── GET /api/songs/<id> every 3 s ──► stage LYRICS → MUSIC �
 The music step goes through the router, as text to speech does: ACE-Step runs on the 64 GB Studio
 (`cluster-build/ops/music`), and the router unloads that Studio's coder model while songs are made
 and loads it again afterwards (`Ai-router/documentation/reference/media.md`, "Song generation").
+
+## A song from your own lyrics
+
+The maker brings the words (music-maker#7): seven questions, none about people. The title, the
+lyrics (typed or pasted into one tall box), then what kind of song they are: style, how it should
+feel (one from the instrumental's list, or typed), who sings, how fast, and the cover. The answers
+carry `kind: "lyrics"` and the lyrics themselves as `words` (`SongRequest.own`).
+
+- Nothing is written: `SongJobs` sings `words` as they are. They are kept the way a take's changed
+  lyrics are (`LyricsWriter.typed`): headings such as `[Chorus]` stay, a first section is named
+  when there is none, at most 80 lines; more than 5000 characters are refused with a sentence.
+- The tags are a written song's, with the feeling in the tone's place (`SongSound.style`). The
+  length follows from the lyrics, so there is no length page.
+- A visitor's lyrics are read with the other answers before the song is started, and again in the
+  job before they are sung.
+- The kept song is a song like any other (cover, lyrics picture, slideshow, gift, "Same lyrics,
+  new music"). A take of it is kept with the title and lyrics it was sung with
+  (`SongRequest.worded`), so "Change my answers" opens on those. It is for nobody by name: lists
+  say "own lyrics" (`own` in `GET /api/songs`), and a gift page shows its title.
 
 ## An instrumental
 

@@ -68,7 +68,9 @@ public final class SongSound {
     final List<String> tags = new ArrayList<>();
     tags.add(Catalog.style(song.style()).map(Catalog.Style::tags).orElse(song.style()));
     tags.add(Catalog.voice(song.voice()).tags());
-    tags.add(Catalog.tone(song.tone()).tags());
+    // A brought song says how it should feel in its maker's words; a written one picks a tone.
+    tags.add(
+        song.own() ? song.feeling().toLowerCase(Locale.ROOT) : Catalog.tone(song.tone()).tags());
     tags.add(Catalog.tempo(song.tempo()).tags());
     tags.add("clear vocals");
     tags.removeIf(String::isEmpty);

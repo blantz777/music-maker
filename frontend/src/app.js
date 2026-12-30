@@ -3,8 +3,9 @@
 
 // Music Maker page: one question per page with Back and Next, then the song is made in one go
 // (lyrics, then music) while the page polls; its cover is painted afterwards. An instrumental has
-// a shorter set of questions (TUNE_STEPS), no lyrics and no singer. Every call goes to
-// this service's own /api. Slideshows are in show.js.
+// a shorter set of questions (TUNE_STEPS), no lyrics and no singer. A song from the maker's own
+// lyrics (OWN_STEPS) asks for the words and how they should sound; nothing is written. Every call
+// goes to this service's own /api. Slideshows are in show.js.
 
 import {
   api, busy, by, clock, deleting, el, escHtml, keeping, linked, maker, makerName, panel, proved, renaming,
@@ -93,8 +94,32 @@ export const TUNE_STEPS = [
   { id: 'length', kind: 'choice', list: 'lengths', required: true, ask: () => 'How long?' },
 ]
 
+/**
+ * The pages of a song sung to its maker's own lyrics: the words, then what kind of song they are.
+ * Nothing about people, since nothing is written. kind lyrics: a tall box for the whole text.
+ */
+export const OWN_STEPS = [
+  { id: 'title', kind: 'text', max: 80, required: true, ask: () => 'What is your song called?',
+    hint: 'Its title, as it will be listed and lettered on the cover.',
+    placeholder: 'e.g. The Long Way Home' },
+  { id: 'words', kind: 'lyrics', required: true, ask: () => 'What are the lyrics?',
+    hint: 'Type or paste them, one sung line per line, up to about 80 lines. They are sung as ' +
+      'you wrote them. A line such as [Verse 1] or [Chorus] on its own starts a section; ' +
+      'they help the song take shape, and it works without them.',
+    placeholder: '[Verse 1]\nThe first line of your song\n…\n\n[Chorus]\n…' },
+  STEPS.find(s => s.id === 'style'),
+  { id: 'feeling', kind: 'choice', list: 'feelings', other: true, required: true,
+    ask: () => 'How should the song feel?',
+    hint: 'Pick one, or say it in your own words.' },
+  STEPS.find(s => s.id === 'voice'),
+  STEPS.find(s => s.id === 'tempo'),
+  STEPS.find(s => s.id === 'cover'),
+]
+
 /** The `kind` answer of music without words. */
 export const INSTRUMENTAL = 'instrumental'
+/** The `kind` answer of a song sung to its maker's own lyrics. */
+export const OWN = 'lyrics'
 const DEFAULTS = { tempo: 'style', length: 'short', teasing: 'none' }
 const STAGES = {
   LYRICS: ['✍️', 'Writing the lyrics…'],
@@ -142,8 +167,9 @@ export function options(s) {
 
 // ── The questions ────────────────────────────────────────────────────────────
 
-/** The pages of what is being made: a song's, or an instrumental's. */
+/** The pages of what is being made: a song's, an instrumental's, or a song from one's own lyrics. */
 function pages() {
+  if (answers.kind === OWN) return OWN_STEPS
   return answers.kind === INSTRUMENTAL ? TUNE_STEPS : STEPS
 }
 
@@ -159,6 +185,9 @@ function answerHtml(s) {
   }
   if (s.kind === 'long') {
     return `<textarea id="input" maxlength="600" placeholder="${escHtml(s.placeholder)}">${escHtml(value)}</textarea>`
+  }
+  if (s.kind === 'lyrics') {
+    return `<textarea id="input" class="lyrics-edit" maxlength="5000" placeholder="${escHtml(s.placeholder)}">${escHtml(value)}</textarea>`
   }
   if (s.kind === 'sounds') {
     return ['to', 'from'].map(who => `
@@ -295,8 +324,10 @@ function turnTo(page) {
 
 async function make() {
   from = 'wizard'
-  // An instrumental has no lyrics to wait for.
-  working(answers.kind === INSTRUMENTAL ? { stage: 'MUSIC', title: answers.title } : { stage: 'LYRICS' })
+  // An instrumental has no lyrics to wait for, and one's own lyrics are there already.
+  const ready = { [INSTRUMENTAL]: { stage: 'MUSIC', title: answers.title },
+    [OWN]: { stage: 'MUSIC', title: answers.title, lyrics: answers.words } }
+  working(ready[answers.kind] || { stage: 'LYRICS' })
   try {
     const res = await fetch(api('api/songs'), {
       method: 'POST',
@@ -415,7 +446,10 @@ function again(id) {
   wizard(Math.max(0, pages().findIndex(s => s.id === id)))
 }
 
-/** The questions from the first, for a song or (`kind` INSTRUMENTAL) for music without words. */
+/**
+ * The questions from the first: for a song, for music without words (`kind` INSTRUMENTAL), or for
+ * a song from one's own lyrics (OWN).
+ */
 function begin(kind) {
   if (kind) answers.kind = kind
   else delete answers.kind
@@ -536,7 +570,7 @@ async function loadEarlier() {
   } catch { /* the list is a nicety */ }
   listed = songs
   el('earlier-list').innerHTML = songs.map(s =>
-    row(s.id, s.title, `${s.instrumental ? 'instrumental' : `for ${s.to}`} · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
+    row(s.id, s.title, `${s.instrumental ? 'instrumental' : s.own ? 'own lyrics' : `for ${s.to}`} · ${by(s)}${new Date(s.created).toLocaleDateString()}${reportedMark(s)}`, s.mine)).join('')
   el('earlier').classList.toggle('hidden', !songs.length)
 }
 
@@ -549,9 +583,10 @@ function wizard(at) {
 
 /** A new one of the kind on the page, from empty answers. */
 function startOver() {
-  const wordless = !open.lyrics
-  answers = wordless ? { ...DEFAULTS, kind: INSTRUMENTAL } : { ...DEFAULTS }
-  store(ANSWERS_KEY, wordless ? answers : null)
+  // Which kind a sung song is, only its list entry says: its answers are its maker's alone.
+  const kind = !open.lyrics ? INSTRUMENTAL : listed.find(s => s.id === open.id)?.own ? OWN : ''
+  answers = kind ? { ...DEFAULTS, kind } : { ...DEFAULTS }
+  store(ANSWERS_KEY, kind ? answers : null)
   wizard(0)
 }
 
@@ -608,6 +643,7 @@ export async function start() {
   })
   el('btn-home-song').addEventListener('click', () => begin(''))
   el('btn-home-tune').addEventListener('click', () => begin(INSTRUMENTAL))
+  el('btn-home-own').addEventListener('click', () => begin(OWN))
   // The list of songs says which are instrumentals, for a slideshow that is made again.
   const shows = startShows({
     home, gift: openGiftForm, wordless: id => Boolean(listed.find(s => s.id === id)?.instrumental),

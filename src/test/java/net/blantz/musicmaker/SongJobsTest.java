@@ -372,6 +372,33 @@ class SongJobsTest {
   }
 
   @Test
+  void aBroughtSongIsSungToItsMakersLyricsAndNothingIsWritten() throws Exception {
+    final String words = "[Verse 1]\nThe road is long\nAnd I am small";
+    final SongRequest own = SongRequest.own("Home", words, "Wistful", "", "swing", "male", "slow");
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+
+    final String id = jobs.submit(own);
+
+    org.mockito.Mockito.verifyNoInteractions(writer);
+    verify(music).compose(SongSound.style(own), words, SongSound.seconds(words), 72);
+    final Song kept = new Song(id, "Home", words, SongSound.style(own), own, NOW);
+    verify(store).save(org.mockito.ArgumentMatchers.eq(kept), any());
+    assertThat(jobs.get(id))
+        .contains(new SongJobs.Job(id, SongJobs.Stage.DONE, "Home", words, null, NOW));
+  }
+
+  @Test
+  void aVisitorsBroughtLyricsAreReadBeforeTheyAreSung() throws Exception {
+    final Safety look = mock(Safety.class);
+    final SongJobs checking =
+        new SongJobs(writer, music, store, covers, look, new DirectExecutorService(), clock);
+    when(music.compose(anyString(), anyString(), anyInt(), anyInt())).thenReturn(new byte[] {1});
+    checking.submit(SongRequest.own("Home", "la la", "", "", "", "", ""), true);
+    verify(look).lyrics("Home", "[Verse 1]\nla la");
+    org.mockito.Mockito.verifyNoInteractions(writer);
+  }
+
+  @Test
   void anInstrumentalStartsAtTheMusicAndASongAtItsLyrics() {
     final SongJobs waiting =
         new SongJobs(

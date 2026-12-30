@@ -124,4 +124,17 @@ class SongSoundTest {
     assertThat(SongSound.style(SongRequest.instrumental("T", "Joyful", "", "", "", "")))
         .isEqualTo("joyful, instrumental, no vocals");
   }
+
+  @Test
+  void aBroughtSongSoundsAsItsMakerSaysItFeelsNotAsATone() {
+    assertThat(
+            SongSound.style(
+                SongRequest.own("T", "la", "Bittersweet Hope", "", "sea shanty", "", "")))
+        .startsWith("sea shanty, ")
+        .contains(Catalog.voice("").tags() + ", bittersweet hope")
+        .doesNotContain(Catalog.tone("").tags())
+        .endsWith("clear vocals");
+    // A written song goes by its tone, whatever feeling was sent with it.
+    assertThat(SongSound.style(Songs.dana())).contains(Catalog.tone(Songs.dana().tone()).tags());
+  }
 }

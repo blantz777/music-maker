@@ -409,6 +409,7 @@ class SongControllerTest {
             "a red kayak on a lake",
             "her ex Kevin",
             "",
+            "",
             "");
     // The lyrics and the cover are looked at in the job.
     final org.mockito.InOrder order = org.mockito.Mockito.inOrder(reader, jobs, makers);
@@ -450,7 +451,21 @@ class SongControllerTest {
     assertThat(controller.create(typed).getStatusCode().value()).isEqualTo(202);
     org.mockito.Mockito.verify(reader)
         .words(
-            "Dana", "Brian", "DAY-nuh", "BRY-un", "", "", "sea shanty", "", "", "", "", "", "", "");
+            "Dana",
+            "Brian",
+            "DAY-nuh",
+            "BRY-un",
+            "",
+            "",
+            "sea shanty",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "");
   }
 
   @Test
@@ -753,7 +768,21 @@ class SongControllerTest {
     assertThat(controller.create(tune).getStatusCode().value()).isEqualTo(202);
     org.mockito.Mockito.verify(reader)
         .words(
-            "", "", "", "", "", "", "", "", "", "", "a lake", "", "Morning", "like the first snow");
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "a lake",
+            "",
+            "Morning",
+            "like the first snow",
+            "");
   }
 
   @Test
@@ -767,6 +796,62 @@ class SongControllerTest {
                 new Song("id-2", "U", "la", "pop", Songs.dana(), made)));
     final List<Map<String, Object>> listed = controller.songs();
     assertThat(listed.get(0)).containsEntry("instrumental", true).containsEntry("to", "");
+    assertThat(listed.get(0)).doesNotContainKey("own");
     assertThat(listed.get(1)).doesNotContainKey("instrumental");
+  }
+
+  private static final String WORDS = "[Verse 1]\nThe road is long";
+
+  private static SongRequest home() {
+    return SongRequest.own("Home", WORDS, "Wistful", "a lake", "pop", "male", "slow");
+  }
+
+  @Test
+  void aBroughtSongNeedsItsTitleAndLyricsAndIsStartedLikeAnyOther() throws Exception {
+    final SongRequest unworded = SongRequest.own("Home", "", "Wistful", "", "pop", "", "");
+    assertThat(controller.create(unworded).getStatusCode().value()).isEqualTo(400);
+    assertThat(controller.create(unworded).getBody())
+        .containsEntry("error", "Please write or paste the lyrics.");
+    when(jobs.submit(home())).thenReturn("id-1");
+    assertThat(controller.create(home()).getStatusCode().value()).isEqualTo(202);
+    assertThat(controller.create(home()).getBody()).containsEntry("id", "id-1");
+  }
+
+  @Test
+  void aBroughtSongsLyricsAreReadWhenAVisitorTypedThem() throws Exception {
+    when(makers.visiting()).thenReturn(true);
+    when(reader.words(anyWords())).thenReturn(verdict(SafetyCheck.State.OK));
+    when(jobs.submit(home(), true)).thenReturn("id-1");
+    assertThat(controller.create(home()).getStatusCode().value()).isEqualTo(202);
+    org.mockito.Mockito.verify(reader)
+        .words("", "", "", "", "", "", "", "", "", "", "a lake", "", "Home", "Wistful", WORDS);
+  }
+
+  @Test
+  void aBroughtSongIsListedAsOne() {
+    final java.time.Instant made = java.time.Instant.parse("2026-12-29T10:00:00Z");
+    when(store.list())
+        .thenReturn(
+            List.of(
+                new Song("id-1", "Home", WORDS, "pop", home(), made),
+                new Song("id-2", "U", "la", "pop", Songs.dana(), made)));
+    final List<Map<String, Object>> listed = controller.songs();
+    assertThat(listed.get(0)).containsEntry("own", true).containsEntry("to", "");
+    assertThat(listed.get(0)).doesNotContainKey("instrumental");
+    assertThat(listed.get(1)).doesNotContainKey("own");
+  }
+
+  @Test
+  void aTakeOfABroughtSongIsKeptWithTheLyricsItIsSungWith() throws Exception {
+    final Song song = new Song("s1", "Home", WORDS, "s", home(), NOW);
+    when(store.find("s1")).thenReturn(Optional.of(song));
+    when(makers.may("s1")).thenReturn(true);
+    final String changed = "[Verse 1]\nThe road is short";
+    final SongRequest kept =
+        SongRequest.own("Nearly Home", changed, "Wistful", "a lake", "swing", "male", "slow");
+    when(jobs.submit(kept, false, new Lyrics("Nearly Home", changed))).thenReturn("id-2");
+    final SongController.Take take =
+        new SongController.Take("Nearly Home", "The road is short", "swing", null, null);
+    assertThat(controller.take("s1", take).getBody()).isEqualTo(Map.of("id", "id-2"));
   }
 }

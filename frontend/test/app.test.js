@@ -1297,3 +1297,114 @@ describe('an instrumental', () => {
     expect(text('show-note')).toContain('from the feeling of the music, and from what you ask for')
   })
 })
+
+describe('a song from your own lyrics', () => {
+  const WORDS = '[Verse 1]\nThe road is long'
+  const SONG = { id: 'own-1', stage: 'DONE', title: 'The Long Way Home', lyrics: WORDS }
+  const KEPT = { kind: 'lyrics', title: 'The Long Way Home', words: WORDS, feeling: 'Joyful', style: 'pop', voice: 'male', tempo: 'slow' }
+  const LISTED = { id: 'own-1', title: 'The Long Way Home', to: '', own: true, mine: true, created: '2026-12-29T10:00:00Z' }
+  const MADE = {
+    'POST /api/songs': reply({ id: 'own-1' }),
+    'GET /api/songs/own-1': [reply({ id: 'own-1', stage: 'MUSIC', title: 'The Long Way Home', lyrics: WORDS }), reply(SONG)],
+    'GET /api/songs/own-1/answers': reply(KEPT),
+  }
+
+  it('asks for the words, then what kind of song they are, and nothing about people', async () => {
+    const { app } = await boot()
+    $('btn-home-own').click()
+    expect(visible('panel-wizard')).toBe(true)
+    expect(app.OWN_STEPS.map(s => s.id)).toEqual(['title', 'words', 'style', 'feeling', 'voice', 'tempo', 'cover'])
+    expect(text('question')).toBe('What is your song called?')
+    expect(text('step-count')).toBe('Question 1 of 7')
+    expect($('input').maxLength).toBe(80)
+    expect($('btn-next').disabled).toBe(true)
+    type('input', 'The Long Way Home')
+    next()
+    expect(text('question')).toBe('What are the lyrics?')
+    expect($('input').tagName).toBe('TEXTAREA')
+    expect($('input').classList.contains('lyrics-edit')).toBe(true)
+    expect($('input').maxLength).toBe(5000)
+    expect($('input').placeholder).toContain('[Chorus]')
+    expect($('btn-next').disabled).toBe(true)
+    type('input', 'The road is long')
+    expect($('btn-next').disabled).toBe(false)
+    next()
+    expect(text('question')).toBe('What style of music?')
+    pick('Pop')
+    next()
+    expect(text('question')).toBe('How should the song feel?')
+    expect([...document.querySelectorAll('#answer .choice')].map(b => b.textContent)).toEqual(CHOICES.feelings)
+    pick('Joyful')
+    next()
+    expect(text('question')).toBe('Who should sing it?')
+    // The words typed are kept when a page is gone back to.
+    $('btn-back').click()
+    $('btn-back').click()
+    $('btn-back').click()
+    expect($('input').value).toBe('The road is long')
+  })
+
+  it('is sung at once, with the words on the page and none written', async () => {
+    saveAnswers(KEPT)
+    const { app, fetchMock } = await boot(MADE)
+    $('btn-home-own').click()
+    for (let i = 0; i < 6; i++) next()
+    expect(text('question')).toBe('What should the cover show?')
+    expect(text('btn-next')).toBe('🎵 Make my song')
+    next()
+    expect(text('working-title')).toBe('Singing your song…')
+    expect(text('working-song-title')).toBe('The Long Way Home')
+    expect(text('working-lyrics')).toBe(WORDS)
+    expect(visible('working-lyrics-card')).toBe(true)
+    await flush()
+    const sent = JSON.parse(calls(fetchMock, 'POST', '/api/songs')[0][1].body)
+    expect(sent).toMatchObject({ kind: 'lyrics', title: 'The Long Way Home', words: WORDS, feeling: 'Joyful', style: 'pop' })
+    await vi.advanceTimersByTimeAsync(app.POLL_MS)
+    expect(visible('panel-song')).toBe(true)
+    expect(text('song-lyrics')).toBe(WORDS)
+    // It is a song like any other: its lyrics drawn, sung again, taken again.
+    expect(visible('lyrics-card')).toBe(true)
+    expect(visible('btn-resing')).toBe(true)
+    expect(text('btn-new')).toBe('Start a new song')
+  })
+
+  it('is listed as one, and goes back to its own questions', async () => {
+    await boot({
+      'GET /api/songs': reply([LISTED]),
+      'GET /api/songs/own-1': reply(SONG),
+      'GET /api/songs/own-1/answers': reply(KEPT),
+    })
+    expect(document.querySelector('.earlier-sub').textContent).toMatch(/^own lyrics · /)
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-retake').click()
+    expect(text('question')).toBe('What style of music?')
+    expect(text('step-count')).toBe('Question 3 of 7')
+    $('btn-song-home').click()
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-change').click()
+    expect(text('question')).toBe('What is your song called?')
+    next()
+    expect($('input').value).toBe(WORDS)
+    $('btn-song-home').click()
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-new').click()
+    expect(text('question')).toBe('What is your song called?')
+    expect($('input').value).toBe('')
+    expect(JSON.parse(localStorage.getItem('musicmaker.answers')).kind).toBe('lyrics')
+  })
+
+  it('starts a written song anew from a written song, whoever made it', async () => {
+    await boot({
+      'GET /api/songs': reply([{ id: 'song-1', title: 'Dana’s Day', to: 'Dana', created: '2026-12-04T10:00:00Z' }]),
+      'GET /api/songs/song-1': reply(DONE),
+      'GET /api/songs/song-1/answers': reply(null, { status: 403 }),
+    })
+    document.querySelector('.earlier-song span').click()
+    await flush()
+    $('btn-new').click()
+    expect(text('question')).toBe('Who is the song for?')
+  })
+})
