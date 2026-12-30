@@ -87,26 +87,44 @@ class SongSoundTest {
   }
 
   @Test
-  void secondsCountEveryWordAndSectionAndNoBlankLine() {
-    // 3 sections, 41 words, 2 blank lines: 10 + 21 + 12.
+  void secondsCountEveryLineAndSectionAndNoBlankLine() {
+    // 3 sections, 4 lines, 2 blank lines: 16 + 4 x 5 + 12.
     final String lyrics =
         "[Verse 1]\n"
             + "la la la la la la la la la la\n".repeat(2)
             + "\n[Chorus]\n"
             + "la la la la la la la la la la\n"
             + "  \n[Verse 2]\n"
-            + "la la la la la la la la la la la\n";
-    assertThat(SongSound.seconds(lyrics)).isEqualTo(43);
+            + "la la la la la la la la la la\n";
+    assertThat(SongSound.seconds(lyrics, 0)).isEqualTo(48);
   }
 
   @Test
-  void secondsFollowTheWordsAndSections() {
-    // 2 sections, 7 words: 10 + 4 + 8 = 22, raised to the minimum.
-    assertThat(SongSound.seconds("[Verse 1]\nOne two three\n\n[Chorus]\n  four five   six seven "))
-        .isEqualTo(SongSound.MIN_SECONDS);
+  void aLongLineTakesHalfASecondAWord() {
+    // 13 words: 7 seconds, over the 5 of a line.
+    final String verse = "[Verse 1]\n" + ("  la  la la la la la la la la la la la la \n").repeat(4);
+    assertThat(SongSound.seconds(verse, 0)).isEqualTo(16 + 4 * 7 + 4);
+  }
+
+  @Test
+  void aLineTakesTwoBarsAtTheTempo() {
     final String verse = "[Verse 1]\n" + "la la la la la la la la\n".repeat(8);
-    assertThat(SongSound.seconds(verse)).isEqualTo(10 + 32 + 4);
-    assertThat(SongSound.seconds(verse.repeat(10))).isEqualTo(SongSound.MAX_SECONDS);
+    assertThat(SongSound.seconds(verse, 0)).isEqualTo(16 + 8 * 5 + 4);
+    assertThat(SongSound.seconds(verse, 72)).isEqualTo(16 + 8 * 7 + 4);
+    assertThat(SongSound.seconds(verse, 100)).isEqualTo(16 + 8 * 5 + 4);
+    assertThat(SongSound.seconds(verse, 126)).isEqualTo(16 + 8 * 4 + 4);
+    assertThat(SongSound.seconds(verse, 64)).isEqualTo(16 + 8 * 8 + 4);
+  }
+
+  @Test
+  void secondsStayWithinTheShortestAndLongestSong() {
+    // 2 sections, 2 lines: 16 + 10 + 8 = 34; one line alone is raised to the minimum.
+    assertThat(
+            SongSound.seconds("[Verse 1]\nOne two three\n\n[Chorus]\n  four five   six seven ", 0))
+        .isEqualTo(34);
+    assertThat(SongSound.seconds("[Verse 1]\nOne two three", 0)).isEqualTo(SongSound.MIN_SECONDS);
+    final String verse = "[Verse 1]\n" + "la la la la la la la la\n".repeat(8);
+    assertThat(SongSound.seconds(verse.repeat(10), 0)).isEqualTo(SongSound.MAX_SECONDS);
   }
 
   @Test

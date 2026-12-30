@@ -380,7 +380,7 @@ class SongJobsTest {
     final String id = jobs.submit(own);
 
     org.mockito.Mockito.verifyNoInteractions(writer);
-    verify(music).compose(SongSound.style(own), words, SongSound.seconds(words), 72);
+    verify(music).compose(SongSound.style(own), words, SongSound.seconds(words, 72), 72);
     final Song kept = new Song(id, "Home", words, SongSound.style(own), own, NOW);
     verify(store).save(org.mockito.ArgumentMatchers.eq(kept), any());
     assertThat(jobs.get(id))

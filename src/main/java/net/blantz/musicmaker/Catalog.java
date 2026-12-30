@@ -67,8 +67,8 @@ public final class Catalog {
 
   /**
    * How long the song is: the sections it has. A sung song's length in seconds follows from its
-   * lyrics ({@link SongSound#seconds(String)}); an instrumental has none, and is as long as {@code
-   * seconds} says.
+   * lyrics ({@link SongSound#seconds(String, int)}); an instrumental has none, and is as long as
+   * {@code seconds} says.
    *
    * @param id the id the page sends
    * @param label what the page shows

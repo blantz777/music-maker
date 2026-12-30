@@ -253,14 +253,15 @@ public class SongJobs {
       stage = Stage.MUSIC;
       jobs.put(id, new Job(id, stage, lyrics.title(), lyrics.text(), null, null));
       final String style = SongSound.style(request);
+      final int bpm = Catalog.tempo(request.tempo()).bpm();
       final byte[] mp3 =
           music.compose(
               style,
               wordless ? SongSound.INSTRUMENTAL : SongSound.sung(lyrics.text(), request),
               wordless
                   ? Catalog.length(request.length()).seconds()
-                  : SongSound.seconds(lyrics.text()),
-              Catalog.tempo(request.tempo()).bpm());
+                  : SongSound.seconds(lyrics.text(), bpm),
+              bpm);
       final Instant now = clock.instant();
       final Song song = new Song(id, lyrics.title(), lyrics.text(), style, request, now);
       store.save(song, mp3);
