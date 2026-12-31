@@ -28,8 +28,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * Hears the words in a recording: the cluster's Whisper speech-to-text server ({@code
- * music-maker.whisper-url}, the ASR web service on the M2 Max) reads an audio file and answers its
- * words as text. A slideshow painted for an uploaded recording is planned from them.
+ * music-maker.whisper-url}, the server on studio3, cluster-build ops/whisper) reads an audio file
+ * and answers its words as text. A slideshow painted for an uploaded recording is planned from
+ * them.
  *
  * <p>The server's voice filter stays off: it takes singing over music for silence and drops a
  * song's lyrics. Without it a recording with no words at all can come back as a few made-up ones.
