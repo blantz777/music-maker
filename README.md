@@ -1,5 +1,7 @@
 # Music Maker
 
+![Music Maker: answers become lyrics, a song, and a gift page](docs/banner.svg)
+
 ![Music Maker: the landing page, with Create a song and Create a slideshow](docs/screenshot.jpg)
 
 A page that asks a few questions about someone (who the song is for and from, the occasion, how
